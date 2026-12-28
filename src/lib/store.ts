@@ -15,6 +15,8 @@ export type YogaSession = Rec & { date: string; flowId: string; name: string; mi
 export type FoodLog = Rec & { date: string; meal: string; name: string; qty: number; serving: string; kcal: number; p: number; c: number; f: number; fib: number; src?: string };
 export type Food = Rec & { name: string; serving: string; kcal: number; p: number; c: number; f: number; fib: number; tags: string[] };
 export type Weight = Rec & { date: string; lb: number };
+// A daily Apple Health value (resting HR, VO2 max, steps…), brought in through the Health import.
+export type HealthDay = Rec & { date: string; metric: string; value: number };
 export type MobTest = Rec & { date: string; test: string; left?: number; right?: number; value?: number };
 export type CustomEx = Rec & { n: string; p: string[]; s: string[]; eq: string; c: string; i: string; m: string; needs?: string[] };
 export type Gym = Rec & { name: string; equipment: string[]; custom: string[]; dbFrom: number; dbTo: number; dbStep: number; plates: number[]; kbs: number[]; barLb: number };
@@ -47,9 +49,10 @@ export type DB = {
   customEx: Record<string, CustomEx>;
   gyms: Record<string, Gym>;
   tests: Record<string, MobTest>;
+  health: Record<string, HealthDay>;
 };
 export type Coll = Exclude<keyof DB, 'settings'>;
-export const COLLS: Coll[] = ['weights', 'workouts', 'cardio', 'yoga', 'foodLogs', 'foods', 'customEx', 'gyms', 'tests'];
+export const COLLS: Coll[] = ['weights', 'workouts', 'cardio', 'yoga', 'foodLogs', 'foods', 'customEx', 'gyms', 'tests', 'health'];
 
 export const today = (d = new Date()) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
@@ -89,7 +92,7 @@ export function defaultSettings(): Settings {
 }
 
 function emptyDB(): DB {
-  return { settings: defaultSettings(), weights: {}, workouts: {}, cardio: {}, yoga: {}, foodLogs: {}, foods: {}, customEx: {}, gyms: defaultGyms(), tests: {} };
+  return { settings: defaultSettings(), weights: {}, workouts: {}, cardio: {}, yoga: {}, foodLogs: {}, foods: {}, customEx: {}, gyms: defaultGyms(), tests: {}, health: {} };
 }
 
 const KEY = 'forge.db.v1';
@@ -174,6 +177,6 @@ export function resetAll() { db = emptyDB(); emit(); }
 
 // Secrets live only on this device and are never synced.
 const SKEY = 'forge.secrets.v1';
-export type Secrets = { claudeKey?: string; dbxAppKey?: string; dbxRefresh?: string; dbxAccess?: string; dbxExp?: number; dbxVerifier?: string; lastSync?: number; lastBackup?: string };
+export type Secrets = { claudeKey?: string; dbxAppKey?: string; dbxRefresh?: string; dbxAccess?: string; dbxExp?: number; dbxVerifier?: string; lastSync?: number; lastBackup?: string; healthHash?: string; healthAt?: number };
 export function getSecrets(): Secrets { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch { return {}; } }
 export function setSecrets(p: Partial<Secrets>) { try { localStorage.setItem(SKEY, JSON.stringify({ ...getSecrets(), ...p })); } catch {} version++; listeners.forEach((l) => l()); }

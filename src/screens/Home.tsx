@@ -10,6 +10,33 @@ import { flowSeconds } from '../data/yoga';
 import { dayTotals, targets } from '../lib/nutrition';
 import { hasKey, weeklyCheckin } from '../lib/claude';
 import { keepAwake } from '../lib/sound';
+import { syncNow, onSync, syncState, dropboxConnected } from '../lib/dropbox';
+import { getSecrets } from '../lib/store';
+
+// Cloud button: tap to sync with Dropbox now. The dot shows the last result (green synced, amber error).
+function SyncButton() {
+  const nav = useNav();
+  const [st, setSt] = React.useState(syncState());
+  React.useEffect(() => { const off = onSync(setSt); return () => { off(); }; }, []);
+  const connected = dropboxConnected();
+  const lastAt = st.at || getSecrets().lastSync;
+  const ago = lastAt ? Math.round((Date.now() - lastAt) / 60000) : null;
+  const agoText = ago === null ? 'never' : ago < 1 ? 'just now' : ago < 60 ? `${ago} min ago` : ago < 1440 ? `${Math.round(ago / 60)} h ago` : `${Math.round(ago / 1440)} d ago`;
+  const tap = async () => {
+    if (!connected) { toast('Connect Dropbox in Settings to sync'); nav.go('settings'); return; }
+    await syncNow();
+    const s = syncState();
+    toast(s.error ? `Sync failed: ${s.error}` : 'Synced with Dropbox');
+  };
+  const dot = !connected ? null : st.error ? C.amber : lastAt ? C.lime : null;
+  return (
+    <button type="button" className="iconbtn" style={{ position: 'relative' }} onClick={tap} disabled={st.busy}
+      aria-label={!connected ? 'Sync: Dropbox not connected' : st.busy ? 'Syncing' : `Sync now, last synced ${agoText}`}>
+      <span className={st.busy ? 'spin' : ''} style={{ display: 'flex' }}><I d={st.busy ? Icon.sync : Icon.cloud} /></span>
+      {dot && !st.busy && <span style={{ position: 'absolute', top: 7, right: 7, width: 8, height: 8, borderRadius: 4, background: dot, border: '2px solid var(--bg)' }} />}
+    </button>
+  );
+}
 
 export default function Home() {
   const nav = useNav();
@@ -69,6 +96,7 @@ export default function Home() {
           <h1 className="h1" style={{ marginTop: 4 }}>{greet}{st.name ? `, ${st.name}` : ''}</h1>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          <SyncButton />
           <button type="button" className="iconbtn" aria-label="Settings" onClick={() => nav.go('settings')}><I d={Icon.gear} /></button>
           <button type="button" className="btn sm" style={{ paddingLeft: 6, background: 'var(--card)' }} onClick={() => nav.go('train')} aria-label={`Level ${lvl.level}, ${lvl.tier}`}>
             <span style={{ width: 26, height: 26, borderRadius: 13, background: C.lime, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><I d={Icon.star} size={13} color="#0B0C0E" w={2.6} /></span>Lv {lvl.level}

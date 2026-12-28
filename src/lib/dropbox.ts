@@ -1,3 +1,4 @@
+import { importHealth, hashText, ImportSummary } from './health';
 // Dropbox sync: PKCE sign-in (no secret), then one JSON file in the app's Dropbox folder.
 // Each device downloads, merges record by record (newest wins), and uploads the merged copy.
 import { getSecrets, setSecrets, getDB, mergeDB, replaceDB, exportJSON, today } from './store';
@@ -92,9 +93,29 @@ export function syncNow(): Promise<void> {
       if (getSecrets().lastBackup !== d) { await upload(`/backups/forge-${d}.json`, body); setSecrets({ lastBackup: d }); }
       setSecrets({ lastSync: Date.now() });
       set({ busy: false, at: Date.now() });
+      await pullHealth();
     } catch (e: any) {
       set({ busy: false, error: e.message || String(e), at: state.at });
     } finally { syncing = null; }
   })();
   return syncing;
 }
+
+// Apple Health: a Shortcut can save its output as health.txt (or health.json) in this app's Dropbox folder.
+// Each sync reads it and imports anything new.
+async function pullHealth() {
+  try {
+    for (const path of ['/health.txt', '/health.json', '/health.csv']) {
+      const text = await download(path);
+      if (!text || !text.trim()) continue;
+      const h = hashText(text);
+      if (getSecrets().healthHash === h) return;
+      const r = importHealth(text);
+      setSecrets({ healthHash: h, healthAt: Date.now() });
+      if (r.changed) healthSubs.forEach((f) => f(r));
+      return;
+    }
+  } catch (e) { console.warn('health pull failed', e); }
+}
+const healthSubs = new Set<(r: ImportSummary) => void>();
+export const onHealthImport = (f: (r: ImportSummary) => void) => { healthSubs.add(f); return () => healthSubs.delete(f); };

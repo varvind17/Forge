@@ -7,8 +7,7 @@ import { Rings, Seg, wDisp, wIn, unitW, toast, C, fmtDate, Sheet } from '../comp
 
 const col = (p: number, th: number) => (p >= th ? '#FF7A45' : p >= 40 ? C.amber : '#4C9BFF');
 
-export default function Body() {
-  const nav = useNav();
+export function BodyPanel() {
   const db = useDB();
   const st = db.settings;
   const lvl = currentLevel().level;
@@ -22,9 +21,7 @@ export default function Body() {
   const highLegs = rows.filter((r) => r.pct >= st.strainThreshold);
   const msg = !highLegs.length ? 'Everything is ready to train' : highLegs.every((r) => ['quadriceps', 'hamstrings', 'glutes', 'lower back', 'calves', 'adductors', 'abductors'].includes(r.id)) ? 'Upper body ready, legs need a day' : highLegs.every((r) => !['quadriceps', 'hamstrings', 'glutes', 'lower back'].includes(r.id)) ? 'Legs ready, upper body needs a day' : 'Several muscles need recovery';
   return (
-    <div className="screen fadein">
-      <h1 className="h1">Body</h1>
-      <Seg value="strain" options={[['strain', 'Strain & strength'], ['weight', 'Weight']]} onChange={(v) => v === 'weight' && nav.replace('weight')} />
+    <>
       <section className="card row" style={{ gap: 16 }}>
         <div style={{ position: 'relative', width: 88, height: 88 }}>
           <Rings size={88} rings={[{ r: 37, w: 9, color: col(overall, st.strainThreshold), track: '#26292F', v: overall / 100 }]} label={`Overall strain ${overall}%`} />
@@ -64,6 +61,17 @@ export default function Body() {
         <span className="b">Sets this week (since Monday)</span>
         <div className="chips" style={{ marginTop: 6 }}>{MUSCLES.filter((m) => sets[m.id]).map((m) => <span key={m.id} className="tag">{m.label} {Math.round(sets[m.id])}</span>)}{!Object.keys(sets).length && <span className="small muted">None yet.</span>}</div>
       </section>
+    </>
+  );
+}
+
+export default function Body() {
+  const nav = useNav();
+  return (
+    <div className="screen fadein">
+      <h1 className="h1">Body</h1>
+      <Seg value="strain" options={[['strain', 'Strain & strength'], ['weight', 'Weight']]} onChange={(v) => v === 'weight' && nav.replace('weight')} />
+      <BodyPanel />
     </div>
   );
 }

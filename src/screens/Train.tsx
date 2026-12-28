@@ -1,6 +1,10 @@
+import { strengthWeeks, cardioWeeks } from '../lib/stats';
+import { latestHealth } from '../lib/health';
+import { cardioPlan } from '../lib/daily';
+import { Sparkline } from '../components/charts';
 import React, { useMemo, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB, setSettings, put, list } from '../lib/store';
+import { useDB, setSettings, put, list, today } from '../lib/store';
 import { planWorkout, workoutFromPlan, activeWorkout, programById, nextDay, similarExercises, SLOTS } from '../lib/programs';
 import { currentLevel } from '../lib/analytics';
 import { FOCUS_GROUPS, FOCUS_OPTIONS, activeGym, muscleLabel, exById } from '../lib/exercises';
@@ -43,6 +47,8 @@ export default function Train({ mins: initMins }: { mins?: number }) {
           <div><div className="label" style={{ color: C.lime }}>In progress</div><div className="b">{active.title}</div></div><span className="btn primary sm">Resume</span>
         </button>
       )}
+
+      <WeekCard onOpen={(t) => nav.go('stats', { tab: t })} />
 
       {(needFocus || pickFocus) ? (
         <div className="card col" style={{ borderColor: '#6F8A35' }}>
@@ -124,5 +130,37 @@ export default function Train({ mins: initMins }: { mins?: number }) {
         </>}
       </Sheet>
     </div>
+  );
+}
+
+// This week at a glance, with an 8-week trend; taps through to Stats.
+function WeekCard({ onOpen }: { onOpen: (tab: 'strength' | 'cardio') => void }) {
+  const sw = strengthWeeks(56), cw = cardioWeeks(56);
+  const tw = sw[sw.length - 1], tc = cw[cw.length - 1];
+  const plan = cardioPlan(today());
+  const vo2 = latestHealth('vo2'), rhr = latestHealth('rhr');
+  const cardioMin = tc.z2 + tc.intervals + tc.other;
+  return (
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="between"><span className="label">This week</span><button type="button" className="back" onClick={() => onOpen('strength')}>All stats ›</button></div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <button type="button" className="col" style={{ gap: 2, textAlign: 'left', background: 'var(--card2)', borderRadius: 14, padding: '10px 12px', border: 0 }} onClick={() => onOpen('strength')}>
+          <span className="xs muted">Strength</span>
+          <span><b className="num" style={{ fontSize: 20 }}>{tw.workouts}</b> <span className="small muted">workouts · {tw.sets} sets</span></span>
+          <span className="xs muted">Last week {sw[sw.length - 2]?.workouts ?? 0} · {sw[sw.length - 2]?.sets ?? 0} sets</span>
+          <Sparkline values={sw.map((w) => w.sets)} color={C.lime} width={120} label="Working sets per week, last 8 weeks" />
+        </button>
+        <button type="button" className="col" style={{ gap: 2, textAlign: 'left', background: 'var(--card2)', borderRadius: 14, padding: '10px 12px', border: 0 }} onClick={() => onOpen('cardio')}>
+          <span className="xs muted">Cardio</span>
+          <span><b className="num" style={{ fontSize: 20 }}>{Math.round(cardioMin)}</b> <span className="small muted">min · Z2 {plan.z2Done}/{plan.z2Target}</span></span>
+          <span className="xs muted">Last week {(() => { const l = cw[cw.length - 2]; return l ? Math.round(l.z2 + l.intervals + l.other) : 0; })()} min</span>
+          <Sparkline values={cw.map((w) => w.z2 + w.intervals + w.other)} color={C.orange} width={120} label="Cardio minutes per week, last 8 weeks" />
+        </button>
+      </div>
+      {(vo2 || rhr) && <div className="row small" style={{ gap: 16 }}>
+        {vo2 && <span><span className="muted">VO₂ max</span> <b className="num">{vo2.value.toFixed(1)}</b></span>}
+        {rhr && <span><span className="muted">Resting HR</span> <b className="num">{Math.round(rhr.value)}</b> <span className="muted">bpm</span></span>}
+      </div>}
+    </section>
   );
 }

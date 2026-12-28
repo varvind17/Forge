@@ -93,3 +93,7 @@ select.input { background: var(--card2); }
 .fadein { animation: fadein .2s ease; }
 @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .fadein { animation: none; } .toggle span { transition: none; } }
+
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.5s; } }

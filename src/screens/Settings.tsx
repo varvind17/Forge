@@ -88,6 +88,7 @@ export default function Settings() {
       <section className="col"><span className="label">Training</span>
         <div className="card tight">
           <ListRow title="Import workout history from GRAVL" sub="Sets your starting weights from past workouts" onClick={() => nav.go('importGravl')} />
+          <ListRow title="Apple Health" sub="VO₂ max, resting heart rate, HRV, steps, cardio workouts" onClick={() => nav.go('health')} />
           <ListRow title="Program" value={programById(st.programId).name} onClick={() => nav.go('programs')} />
           <ListRow title="Gym presets & equipment" value={`${list('gyms').length} presets`} onClick={() => nav.go('gyms')} />
           <Row title="Default workout length"><Stepper value={st.defaultLength} step={5} min={20} max={120} onChange={(v) => set({ defaultLength: v })} label="minutes" fmt={(v) => `${v}m`} /></Row>
