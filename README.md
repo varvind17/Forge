@@ -1,6 +1,6 @@
 # Forge — lift, cardio, yoga, food, body
 
-**Open the app:** https://varvind17.github.io/forge-fitness/ (on iPhone: open in Safari → Share → Add to Home Screen)
+**Open the app:** https://varvind17.github.io/Forge/ (on iPhone: open in Safari → Share → Add to Home Screen)
 
 A phone-first web app (PWA) that installs to your iPhone home screen, works offline, keeps data on the phone, and syncs to Dropbox.
 
