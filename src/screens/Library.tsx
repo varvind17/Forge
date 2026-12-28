@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNav } from '../nav';
 import { useDB, put, remove, uid, getDB, Workout } from '../lib/store';
-import { searchExercises, exById, activeGym, available, requirements, muscleLabel, MUSCLES, FOCUS_GROUPS, Ex, isCompound, EQUIPMENT_GROUPS } from '../lib/exercises';
+import { searchExercises, exById, activeGym, available, requirements, muscleLabel, MUSCLES, FOCUS_GROUPS, FOCUS_OPTIONS, Ex, isCompound, EQUIPMENT_GROUPS } from '../lib/exercises';
 import { exHistory, e1rm } from '../lib/analytics';
 import { suggestLoad } from '../lib/programs';
 import { startingShape } from '../lib/similar';
@@ -41,7 +41,7 @@ export default function Library({ pickFor, replaceIndex }: { pickFor?: string; r
       </div>
       <label className="search"><I d={Icon.search} size={18} color="#9BA1AB" /><input placeholder="Search name, muscle or equipment" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search exercises" /></label>
       <div className="seg">{CATS.map(([id, l]) => <button key={id} type="button" className={cat === id ? 'on' : ''} aria-pressed={cat === id} onClick={() => setCat(id)}>{l}</button>)}</div>
-      <div className="hscroll">{['All', ...Object.keys(FOCUS_GROUPS)].map((x) => <button key={x} type="button" className={'chip' + (group === x ? ' on' : '')} aria-pressed={group === x} onClick={() => setGroup(x)}>{x}</button>)}</div>
+      <div className="hscroll">{['All', ...FOCUS_OPTIONS].map((x) => <button key={x} type="button" className={'chip' + (group === x ? ' on' : '')} aria-pressed={group === x} onClick={() => setGroup(x)}>{x}</button>)}</div>
       <div className="between"><span className="small">Only what {g.name} has</span><Toggle on={onlyMine} onChange={setOnlyMine} label="Only available equipment" /></div>
       <div className="small muted">{results.length} shown</div>
       <div className="col" style={{ gap: 0 }}>

@@ -13,10 +13,12 @@ export const MUSCLES: { id: string; label: string; big: boolean }[] = [
   { id: 'abductors', label: 'Abductors', big: false },
 ];
 export const muscleLabel = (m: string) => MUSCLES.find((x) => x.id === m)?.label || m;
-// Groups people pick as monthly focus.
+// Muscles people can pick as monthly focus, one per muscle, in head-to-toe order.
+export const FOCUS_OPTIONS = ['Chest', 'Shoulders', 'Lats', 'Mid back', 'Traps', 'Biceps', 'Triceps', 'Forearms', 'Core', 'Low back', 'Glutes', 'Quads', 'Hamstrings', 'Adductors', 'Abductors', 'Calves'];
+// Focus name → muscles. 'Back' and 'Arms' are kept so focus picked before muscles were split still works.
 export const FOCUS_GROUPS: Record<string, string[]> = {
-  Chest: ['chest'], Back: ['lats', 'middle back'], Shoulders: ['shoulders'], Arms: ['biceps', 'triceps'], Quads: ['quadriceps'],
-  Hamstrings: ['hamstrings'], Glutes: ['glutes'], Calves: ['calves'], Core: ['abdominals'],
+  ...Object.fromEntries(MUSCLES.map((m) => [m.label, [m.id]])),
+  Back: ['lats', 'middle back'], Arms: ['biceps', 'triceps'],
 };
 export const LEGS = new Set(['quadriceps', 'hamstrings', 'glutes', 'lower back', 'adductors', 'abductors', 'calves']);
 

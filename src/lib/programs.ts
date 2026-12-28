@@ -28,6 +28,10 @@ export const SLOTS: Record<string, { label: string; c: string[] }> = {
   calves: { label: 'Calves', c: ['Standing Calf Raises', 'Seated Calf Raise', 'Calf Press On The Leg Press Machine', 'Smith Machine Calf Raise', 'Standing Dumbbell Calf Raise', 'Calf Raises - With Bands'] },
   core: { label: 'Core', c: ['Cable Crunch', 'Ab Roller', 'Hanging Leg Raise', 'Pallof Press', 'Dead Bug', 'Plank', 'Reverse Crunch', 'Copenhagen Plank'] },
   adductor: { label: 'Adductors', c: ['Copenhagen Plank', 'Thigh Adductor', 'Cable Hip Adduction', 'Band Hip Adductions'] },
+  abductor: { label: 'Abductors', c: ['Thigh Abductor', 'Monster Walk'] },
+  traps: { label: 'Traps', c: ['Dumbbell Shrug', 'Barbell Shrug', 'Cable Shrugs', 'Leverage Shrug', 'Smith Machine Behind the Back Shrug', "Farmer's Carry", 'Scapular Pull-Up'] },
+  forearms: { label: 'Forearms', c: ['Seated Dumbbell Palms-Up Wrist Curl', 'Seated Palm-Up Barbell Wrist Curl', 'Cable Wrist Curl', 'Seated Dumbbell Palms-Down Wrist Curl', "Farmer's Carry", 'Wrist Roller', 'Dead Hang'] },
+  low_back: { label: 'Low back', c: ['Hyperextensions (Back Extensions)', 'Hyperextensions With No Hyperextension Bench', 'Seated Good Mornings', 'Superman', 'Bird Dog'] },
   // fixed barbell lifts used by StrongLifts and 5/3/1, with fallbacks
   bb_squat: { label: 'Squat', c: ['Barbell Squat', 'Smith Machine Squat', 'Leg Press', 'Dumbbell Goblet Squat', 'Goblet Squat', 'Bodyweight Squat'] },
   bb_bench: { label: 'Bench press', c: ['Barbell Bench Press - Medium Grip', 'Smith Machine Bench Press', 'Dumbbell Bench Press', 'Machine Bench Press', 'Pushups'] },
@@ -86,6 +90,12 @@ export const PROGRAMS: Program[] = [
 ];
 export const programById = (id: string) => PROGRAMS.find((p) => p.id === id) || PROGRAMS[0];
 
+// Slot that trains each muscle, for focus muscles a day would otherwise miss.
+const FOCUS_SLOT: Record<string, [string, number, number]> = {
+  chest: ['chest_iso', 10, 15], shoulders: ['lateral', 12, 20], lats: ['vpull', 8, 12], 'middle back': ['row_alt', 8, 12], traps: ['traps', 10, 15],
+  biceps: ['biceps', 10, 15], triceps: ['triceps', 10, 15], forearms: ['forearms', 12, 20], abdominals: ['core', 10, 15], 'lower back': ['low_back', 10, 15],
+  glutes: ['glute', 8, 12], quadriceps: ['quad_iso', 10, 15], hamstrings: ['ham_iso', 10, 15], adductors: ['adductor', 10, 15], abductors: ['abductor', 12, 20], calves: ['calves', 10, 15],
+};
 export function pickExercise(slot: string, g: Gym, maxLv: number, exclude: string[] = []): Ex | undefined {
   const pref = getDB().settings.slotPrefs[slot];
   if (pref) { const e = exById(pref); if (e && available(e, g) && !exclude.includes(e.id)) return e; }
@@ -232,6 +242,19 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
     }
     items.push({ slot: sl.slot, ex, sets: setLogs, lo: sl.lo, hi: sl.hi, rest, note });
   });
+  // Adaptive Full Body: a focus muscle that today's exercises don't train gets its own exercise.
+  if (p.id === 'afb') {
+    for (const m of focusMuscles) {
+      if (items.some((it) => it.ex.p.includes(m)) || !FOCUS_SLOT[m]) continue;
+      const [slot, lo, hi] = FOCUS_SLOT[m];
+      const ex = pickExercise(slot, g, maxLv, used) || allExercises().find((e) => e.c === 'strength' && e.p[0] === m && e.lv <= maxLv && available(e, g) && !used.includes(e.id));
+      if (!ex) continue;
+      used.push(ex.id);
+      const sug = suggestLoad(ex, lo, hi, 'double', g);
+      const note = `Focus muscle: added today${sug.note ? ` · ${sug.note}` : ''}`;
+      items.splice(Math.min(3, items.length), 0, { slot, ex, sets: Array.from({ length: 3 }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })), lo, hi, rest: restFor(ex), note });
+    }
+  }
   // Fit to the time available: 5 min warm-up, then drop accessories from the end, or add sets if there's room.
   const total = () => 5 + items.reduce((a, it) => a + slotMinutes(it.ex, it.sets.length), 0);
   const keep = p.id === 'sl5' ? items.length : Math.min(2, items.length);

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB } from '../lib/store';
+import { useDB, put } from '../lib/store';
 import { readGravl, applyGravl, GravlPreview, Choice, NewEx, guessMuscles, suggestMatches } from '../lib/importGravl';
-import { exById, searchExercises, MUSCLES, muscleLabel } from '../lib/exercises';
+import { exById, exByName, searchExercises, MUSCLES, muscleLabel } from '../lib/exercises';
 import { currentE1rm, weightFor, doneWorkouts } from '../lib/analytics';
 import { Back, Sheet, I, Icon, wDisp, fmtDate, toast, C, Chips } from '../components/ui';
 
@@ -29,14 +29,24 @@ export default function ImportGravl() {
   const asNew = (name: string, c: Choice): NewEx | null => (c === 'new' ? { n: name, ...guessMuscles(name) } : typeof c === 'object' ? c : null);
   const open = (name: string) => { setPicking(name); setQ(''); const c = chosen(name, lifts.find((x) => x.name === name)?.match.exId ?? null); setDraft(asNew(name, c) || { n: name, ...guessMuscles(name) }); };
   const choose = (c: Choice) => { setChoices({ ...choices, [picking!]: c }); setPicking(null); };
-  const needs = lifts.filter((x) => x.match.how === 'new');
-  const similar = lifts.filter((x) => x.match.how === 'similar');
-  const exact = lifts.filter((x) => x.match.how === 'exact' || x.match.how === 'alias');
+  // Adding a new exercise creates it in your library right away; that row then counts as matched.
+  const addNew = (spec: NewEx) => {
+    const existing = exByName(spec.n);
+    const id = existing?.id || 'cx_gravl_' + spec.n.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    if (!existing) put('customEx', { id, u: 0, n: spec.n, p: spec.p, s: spec.s, eq: spec.eq, c: 'strength', i: 'Imported from GRAVL. Add your own how-to notes here.', m: spec.m, needs: [] });
+    choose(id);
+    toast(existing ? `Matched to ${existing.n}` : `Added ${spec.n} to your exercises`);
+  };
+  const decided = (name: string) => name in choices;
+  const needs = lifts.filter((x) => !decided(x.name) && x.match.how === 'new');
+  const similar = lifts.filter((x) => !decided(x.name) && x.match.how === 'similar');
+  const yours = lifts.filter((x) => decided(x.name));
+  const exact = lifts.filter((x) => !decided(x.name) && (x.match.how === 'exact' || x.match.how === 'alias'));
   const label = (name: string, c: Choice) => {
     const nw = asNew(name, c);
     if (nw) return { t: `＋ New exercise · ${nw.p.map(muscleLabel).join(', ') || 'no muscle set'} · ${EQ.find((x) => x[0] === nw.eq)?.[1] || nw.eq}`, col: C.amber };
     if (c === 'skip') return { t: 'Skipped', col: 'var(--dim)' };
-    return { t: `✓ ${exById(c as string)?.n || '?'}`, col: C.lime };
+    { const e = exById(c as string); return { t: `✓ ${e?.n || '?'}${e?.custom ? ' · in your exercises' : ''}`, col: C.lime }; }
   };
   const suggestions = useMemo(() => (picking ? suggestMatches(picking) : []), [picking]);
   const results = useMemo(() => {
@@ -98,9 +108,13 @@ export default function ImportGravl() {
           <div className="between" style={{ padding: '12px 0 4px' }}><span className="b">Matched by similar name ({similar.length})</span><span className="xs muted">Check these</span></div>
           {similar.map((x) => <Row key={x.name} x={x} />)}
         </section>}
+        {yours.length > 0 && <section className="card tight">
+          <div className="between" style={{ padding: '12px 0 4px' }}><span className="b">Matched by you ({yours.length})</span><span className="xs muted">Tap to change</span></div>
+          {yours.map((x) => <Row key={x.name} x={x} />)}
+        </section>}
         <section className="card tight">
           <button type="button" className="between" style={{ width: '100%', background: 'none', border: 0, padding: '12px 0', textAlign: 'left' }} onClick={() => setShowMatched(!showMatched)} aria-expanded={showMatched}>
-            <span className="b">Matched ({exact.length})</span><span className="small muted">{showMatched ? 'Hide' : 'Show'}</span></button>
+            <span className="b">Matched automatically ({exact.length})</span><span className="small muted">{showMatched ? 'Hide' : 'Show'}</span></button>
           {showMatched && exact.map((x) => <Row key={x.name} x={x} />)}
         </section>
         <button type="button" className="btn primary lg" onClick={doImport}>Import {pv.sessions.length} workouts</button>
@@ -139,7 +153,7 @@ export default function ImportGravl() {
             <div className="col"><span className="label">Equipment</span><Chips value={draft.eq} onChange={(v: string) => setDraft({ ...draft, eq: v })} options={EQ} /></div>
             <div className="col"><span className="label">Movement</span><Chips value={draft.m} onChange={(v: string) => setDraft({ ...draft, m: v })} options={[['c', 'Compound'], ['i', 'Isolation']]} /></div>
             <button type="button" className="btn primary" disabled={!draft.n.trim() || !draft.p.length}
-              onClick={() => { choose({ ...draft, n: draft.n.trim(), s: draft.s.filter((m) => !draft.p.includes(m)) }); toast(`${draft.n.trim()} will be added to your exercises`); }}>
+              onClick={() => addNew({ ...draft, n: draft.n.trim(), s: draft.s.filter((m) => !draft.p.includes(m)) })}>
               Add as new exercise</button>
             {!draft.p.length && <div className="xs" style={{ color: C.amber }}>Pick at least one main muscle.</div>}
           </div>

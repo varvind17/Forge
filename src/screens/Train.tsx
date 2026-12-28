@@ -3,7 +3,7 @@ import { useNav } from '../nav';
 import { useDB, setSettings, put, list } from '../lib/store';
 import { planWorkout, workoutFromPlan, activeWorkout, programById, nextDay, similarExercises, SLOTS } from '../lib/programs';
 import { currentLevel } from '../lib/analytics';
-import { FOCUS_GROUPS, activeGym, muscleLabel, exById } from '../lib/exercises';
+import { FOCUS_GROUPS, FOCUS_OPTIONS, activeGym, muscleLabel, exById } from '../lib/exercises';
 import { I, Icon, Sheet, wDisp, C, ListRow } from '../components/ui';
 import { keepAwake } from '../lib/sound';
 
@@ -48,7 +48,7 @@ export default function Train({ mins: initMins }: { mins?: number }) {
         <div className="card col" style={{ borderColor: '#6F8A35' }}>
           <div className="b">Pick {monthName()}'s two focus muscles</div>
           <div className="small muted">They get about 40% more weekly sets; everything else is held at maintenance.</div>
-          <div className="chips">{Object.keys(FOCUS_GROUPS).map((f) => {
+          <div className="chips">{FOCUS_OPTIONS.map((f) => {
             const on = focusDraft.includes(f);
             return <button key={f} type="button" aria-pressed={on} className={'chip' + (on ? ' lime' : '')} onClick={() => setFocusDraft(on ? focusDraft.filter((x) => x !== f) : [...focusDraft, f].slice(-2))}>{on ? '✓ ' : ''}{f}</button>;
           })}</div>
