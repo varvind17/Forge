@@ -1,6 +1,7 @@
 import { getDB, today, uid, Workout, ExLog, SetLog, Gym, list } from './store';
 import { exByName, exById, available, loadOptions, roundTo, nextUp, isCompound, Ex, FOCUS_GROUPS, activeGym, allExercises } from './exercises';
-import { exHistory, doneWorkouts, currentLevel, maxDifficulty, strain, bestE1rm, currentE1rm, weightFor, daysBetween } from './analytics';
+import { exHistory, doneWorkouts, currentLevel, maxDifficulty, strain, bestE1rm, weightFor, daysBetween } from './analytics';
+import { estimateFor, habitsFor, patternOf } from './similar';
 
 // Candidate exercises for each movement slot, best first. Names match the exercise library.
 export const SLOTS: Record<string, { label: string; c: string[] }> = {
@@ -91,7 +92,10 @@ export function pickExercise(slot: string, g: Gym, maxLv: number, exclude: strin
   const cands = (SLOTS[slot]?.c || []).map((n) => exByName(n)).filter(Boolean) as Ex[];
   const ok = cands.filter((e) => e.lv <= maxLv && available(e, g) && !exclude.includes(e.id));
   // Prefer a lift you've done recently (e.g. from imported history) so weights carry over.
-  const used = ok.map((e) => ({ e, h: exHistory(e.id) })).filter((x) => x.h.length && daysBetween(x.h[x.h.length - 1].date, today()) <= 120)
+  // Your own exercises (e.g. ones added from GRAVL) count too when they're the same movement.
+  const pat = cands[0] ? patternOf(cands[0]) : 'other';
+  const mine = pat === 'other' ? [] : allExercises().filter((e) => e.custom && e.c === 'strength' && patternOf(e) === pat && available(e, g) && !exclude.includes(e.id));
+  const used = [...ok, ...mine].map((e) => ({ e, h: exHistory(e.id) })).filter((x) => x.h.length && daysBetween(x.h[x.h.length - 1].date, today()) <= 120)
     .sort((a, b) => b.h[b.h.length - 1].ts - a.h[a.h.length - 1].ts);
   if (used.length) return used[0].e;
   return ok[0] || cands.find((e) => available(e, g) && !exclude.includes(e.id));
@@ -118,25 +122,29 @@ const restFor = (e: Ex | undefined) => (isCompound(e) ? getDB().settings.rest.co
 const slotMinutes = (e: Ex | undefined, sets: number) => (sets * (40 + restFor(e))) / 60;
 
 // Weight & reps for the next session of an exercise (double progression / linear).
-export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'linear', g: Gym): { w: number | null; r: number } {
+// With no recent history in this rep range (new to Forge, imported, or a different range), it works
+// from a strength estimate: this exercise's own history, or else the most similar one you've done.
+export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'linear', g: Gym): { w: number | null; r: number; note?: string } {
   const hist = exHistory(e.id);
   const opts = loadOptions(e, g);
   const last = hist[hist.length - 1];
-  if (!last) {
-    if (mode === 'linear') {
-      const start = e.eq === 'barbell' ? (e.n.includes('Deadlift') ? 95 : e.n.includes('Row') ? 65 : 45) : null;
-      return { w: start, r: hi };
+  const topW = last ? Math.max(...last.sets.map((x) => x.w || 0)) || null : null;
+  const sameRange = !!last && last.repHi === hi && last.repLo === lo && last.src !== 'gravl';
+  if (!last || (!sameRange && topW)) {
+    const est = estimateFor(e);
+    if (est && e.eq !== 'body only' && e.eq !== 'bands') {
+      const hb = habitsFor(est.from.id);
+      const reps = mode === 'linear' ? hi : hb && hb.typical >= lo && hb.typical <= hi ? hb.typical : Math.round((lo + hi) / 2);
+      const w = roundTo(opts, weightFor(est.e1rm, reps, 2), 'down');
+      const note = est.sameExercise ? undefined : `Starting weight estimated from your ${est.from.n}`;
+      return { w, r: reps, note };
     }
-    return { w: null, r: Math.round((lo + hi) / 2) };
-  }
-  const topW = Math.max(...last.sets.map((x) => x.w || 0)) || null;
-  // Imported history or a different rep range: work from the strength estimate instead.
-  const sameRange = last.repHi === hi && last.repLo === lo && last.src !== 'gravl';
-  if (!sameRange && topW) {
-    const est = currentE1rm(e.id);
-    if (est) {
-      const reps = mode === 'linear' ? hi : Math.round((lo + hi) / 2);
-      return { w: roundTo(opts, weightFor(est.e1rm, reps, 2), 'down'), r: reps };
+    if (!last) {
+      if (mode === 'linear') {
+        const start = e.eq === 'barbell' ? (e.n.includes('Deadlift') ? 95 : e.n.includes('Row') ? 65 : 45) : null;
+        return { w: start, r: hi };
+      }
+      return { w: null, r: Math.round((lo + hi) / 2) };
     }
   }
   if (mode === 'linear') {
@@ -192,6 +200,12 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
     if (!(p.id === '531' && idx === 1)) used.push(ex.id);
     let sets = sl.sets;
     let note: string | undefined;
+    // Lean toward the number of sets you usually do for this lift (within one of the program's).
+    if (p.id !== '531' && p.id !== 'sl5') {
+      const est = estimateFor(ex);
+      const hb = habitsFor(ex.id) || (est && !est.sameExercise ? habitsFor(est.from.id) : null);
+      if (hb && hb.days <= 120) sets = Math.min(sl.sets + 1, Math.max(Math.max(2, sl.sets - 1), hb.sets));
+    }
     if (p.id === 'afb') {
       if (ex.p.some((m) => focusMuscles.includes(m))) { sets += 1; note = 'Focus muscle: +1 set'; }
       const hi = Math.max(...ex.p.map((m) => strainNow[m] || 0));
@@ -214,6 +228,7 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
     } else {
       const sug = suggestLoad(ex, sl.lo, sl.hi, p.progression === 'linear' ? 'linear' : 'double', g);
       setLogs = Array.from({ length: sets }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false }));
+      if (sug.note) note = note ? `${note} · ${sug.note}` : sug.note;
     }
     items.push({ slot: sl.slot, ex, sets: setLogs, lo: sl.lo, hi: sl.hi, rest, note });
   });

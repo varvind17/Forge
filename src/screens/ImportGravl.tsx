@@ -1,17 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { useNav } from '../nav';
 import { useDB } from '../lib/store';
-import { readGravl, applyGravl, GravlPreview } from '../lib/importGravl';
-import { exById, searchExercises } from '../lib/exercises';
+import { readGravl, applyGravl, GravlPreview, Choice, NewEx, guessMuscles, suggestMatches } from '../lib/importGravl';
+import { exById, searchExercises, MUSCLES, muscleLabel } from '../lib/exercises';
 import { currentE1rm, weightFor, doneWorkouts } from '../lib/analytics';
-import { Back, Sheet, I, Icon, wDisp, fmtDate, toast, C } from '../components/ui';
+import { Back, Sheet, I, Icon, wDisp, fmtDate, toast, C, Chips } from '../components/ui';
+
+const EQ: [string, string][] = [['barbell', 'Barbell'], ['dumbbell', 'Dumbbell'], ['machine', 'Machine'], ['cable', 'Cable'], ['kettlebells', 'Kettlebell'], ['body only', 'Bodyweight'], ['bands', 'Band']];
 
 export default function ImportGravl() {
   const nav = useNav();
   useDB();
   const [pv, setPv] = useState<GravlPreview | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [draft, setDraft] = useState<NewEx | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [showMatched, setShowMatched] = useState(false);
@@ -22,12 +25,25 @@ export default function ImportGravl() {
     try { const p = readGravl(await f.text()); setPv(p); setChoices({}); } catch (e: any) { setErr(e.message || 'Could not read that file.'); setPv(null); }
   };
   const lifts = pv ? pv.exercises.filter((x) => !x.cardio) : [];
-  const chosen = (name: string, def: string | null) => choices[name] ?? def ?? 'new';
+  const chosen = (name: string, def: string | null): Choice => choices[name] ?? def ?? 'new';
+  const asNew = (name: string, c: Choice): NewEx | null => (c === 'new' ? { n: name, ...guessMuscles(name) } : typeof c === 'object' ? c : null);
+  const open = (name: string) => { setPicking(name); setQ(''); const c = chosen(name, lifts.find((x) => x.name === name)?.match.exId ?? null); setDraft(asNew(name, c) || { n: name, ...guessMuscles(name) }); };
+  const choose = (c: Choice) => { setChoices({ ...choices, [picking!]: c }); setPicking(null); };
   const needs = lifts.filter((x) => x.match.how === 'new');
   const similar = lifts.filter((x) => x.match.how === 'similar');
   const exact = lifts.filter((x) => x.match.how === 'exact' || x.match.how === 'alias');
-  const label = (c: string) => (c === 'new' ? 'Add as my own exercise' : c === 'skip' ? 'Skip' : exById(c)?.n || '?');
-  const results = useMemo(() => (picking ? searchExercises(q || picking.split(' ').slice(-2).join(' '), { cats: ['strength', 'powerlifting'] }).slice(0, 40) : []), [picking, q]);
+  const label = (name: string, c: Choice) => {
+    const nw = asNew(name, c);
+    if (nw) return { t: `＋ New exercise · ${nw.p.map(muscleLabel).join(', ') || 'no muscle set'} · ${EQ.find((x) => x[0] === nw.eq)?.[1] || nw.eq}`, col: C.amber };
+    if (c === 'skip') return { t: 'Skipped', col: 'var(--dim)' };
+    return { t: `✓ ${exById(c as string)?.n || '?'}`, col: C.lime };
+  };
+  const suggestions = useMemo(() => (picking ? suggestMatches(picking) : []), [picking]);
+  const results = useMemo(() => {
+    if (!q.trim()) return [];
+    const r = searchExercises(q, { cats: ['strength', 'powerlifting'] });
+    return (r.length ? r : suggestMatches(q, 15)).slice(0, 30);
+  }, [q]);
   const doImport = () => { const r = applyGravl(pv!, choices); setResult(r); toast(`Imported ${r.workouts} workouts`); };
 
   const estimates = useMemo(() => {
@@ -38,14 +54,21 @@ export default function ImportGravl() {
   }, [result]);
 
   const Row = ({ x }: { x: GravlPreview['exercises'][number] }) => {
-    const c = chosen(x.name, x.match.exId);
+    const l = label(x.name, chosen(x.name, x.match.exId));
     return (
-      <button type="button" className="listrow" onClick={() => { setPicking(x.name); setQ(''); }}>
-        <div className="grow"><div className="small b">{x.name}</div><div className="xs" style={{ color: c === 'new' ? C.amber : c === 'skip' ? 'var(--dim)' : C.lime }}>→ {label(c)}</div></div>
+      <button type="button" className="listrow" onClick={() => open(x.name)}>
+        <div className="grow"><div className="small b">{x.name}</div><div className="xs" style={{ color: l.col }}>{l.t}</div></div>
         <span className="xs muted">{x.sets} sets</span><span className="chev">›</span>
       </button>
     );
   };
+  const cur = picking ? chosen(picking, lifts.find((x) => x.name === picking)?.match.exId ?? null) : null;
+  const ExRow = ({ e }: { e: ReturnType<typeof exById> & {} }) => (
+    <button type="button" className="listrow" onClick={() => choose(e.id)}>
+      <div className="grow"><div className="small">{e.n}</div><div className="xs muted">{e.p.map(muscleLabel).join(', ')} · {e.eq}{e.custom ? ' · yours' : ''}</div></div>
+      {cur === e.id ? <span className="small" style={{ color: C.lime }}>✓</span> : <span className="chev">›</span>}
+    </button>
+  );
 
   return (
     <div className="screen fadein">
@@ -68,7 +91,7 @@ export default function ImportGravl() {
 
         {needs.length > 0 && <section className="card tight">
           <div className="between" style={{ padding: '12px 0 4px' }}><span className="b">Not in the library ({needs.length})</span><span className="xs muted">Tap to match</span></div>
-          <div className="xs muted" style={{ paddingBottom: 6 }}>These are added as your own exercises unless you match them to one in the library.</div>
+          <div className="xs muted" style={{ paddingBottom: 6 }}>Tap each one to match it to a library exercise, or to check how it will be added as your own.</div>
           {needs.map((x) => <Row key={x.name} x={x} />)}
         </section>}
         {similar.length > 0 && <section className="card tight">
@@ -87,8 +110,13 @@ export default function ImportGravl() {
         <div className="card col" style={{ borderColor: '#6F8A35', background: '#20241A' }}>
           <div className="b" style={{ color: C.lime }}>Imported</div>
           <div className="small">{result.workouts} workouts · {result.sets.toLocaleString()} sets{result.cardio ? ` · ${result.cardio} cardio sessions` : ''}{result.created ? ` · ${result.created} new exercises added` : ''}</div>
-          <div className="xs muted" style={{ lineHeight: 1.45 }}>Your next workouts now start from this history. For each lift, Forge estimates your current 1-rep max from your last three sessions (counting GRAVL's Easy/Ideal/Hard effort as reps left in the tank), trims it a little if you haven't done the lift in 3+ weeks, and sets the weight so you finish with about 2 reps left.</div>
+          <div className="xs muted" style={{ lineHeight: 1.45 }}>Your next workouts now start from this history. For each lift, Forge estimates your current 1-rep max from your last three sessions (counting GRAVL's Easy/Ideal/Hard effort as reps left in the tank), trims it a little if you haven't done the lift in 3+ weeks, and sets the weight so you finish with about 2 reps left. Lifts you haven't done start from your most similar one (e.g. dumbbell incline press from your barbell bench), and sets and reps lean toward what you usually do.</div>
         </div>
+        {result.newIds.length > 0 && <section className="card tight">
+          <div className="between" style={{ padding: '12px 0 4px' }}><span className="b">Added to your exercises</span><span className="xs muted">Tap to edit</span></div>
+          {result.newIds.map((id) => { const e = exById(id); return e && <button key={id} type="button" className="listrow" onClick={() => nav.go('customExercise', { id })}>
+            <div className="grow"><div className="small">{e.n}</div><div className="xs muted">{e.p.map(muscleLabel).join(', ')} · {e.eq}</div></div><span className="chev">›</span></button>; })}
+        </section>}
         <section className="card tight">
           <div className="between" style={{ padding: '12px 0 4px' }}><span className="b">Estimated working weights</span><span className="xs muted">for 10 reps</span></div>
           {estimates.map(({ id, est }) => <div key={id} className="listrow">
@@ -99,13 +127,23 @@ export default function ImportGravl() {
       </>}
 
       <Sheet open={!!picking} onClose={() => setPicking(null)} label="Match exercise">
-        {picking && <>
-          <div className="b">Match “{picking}”</div>
-          <label className="search"><I d={Icon.search} size={18} color="#9BA1AB" /><input autoFocus placeholder="Search the library" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search exercises" /></label>
-          <div className="row"><button type="button" className="btn sm" onClick={() => { setChoices({ ...choices, [picking]: 'new' }); setPicking(null); }}>Add as my own</button>
-            <button type="button" className="btn sm" onClick={() => { setChoices({ ...choices, [picking]: 'skip' }); setPicking(null); }}>Skip it</button></div>
-          <div className="col" style={{ gap: 0 }}>{results.map((e) => <button key={e.id} type="button" className="listrow" onClick={() => { setChoices({ ...choices, [picking]: e.id }); setPicking(null); }}>
-            <div className="grow"><div className="small">{e.n}</div><div className="xs muted">{e.eq}</div></div><span className="chev">›</span></button>)}</div>
+        {picking && draft && <>
+          <div><div className="b">{picking}</div><div className="xs muted">Pick the same exercise from the library, or add it as a new one.</div></div>
+          {suggestions.length > 0 && <div className="col" style={{ gap: 0 }}><div className="label">Closest in the library</div>{suggestions.map((e) => <ExRow key={e.id} e={e} />)}</div>}
+          <label className="search"><I d={Icon.search} size={18} color="#9BA1AB" /><input placeholder="Search all exercises" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search exercises" /></label>
+          {q.trim() && <div className="col" style={{ gap: 0 }}>{results.length ? results.map((e) => <ExRow key={e.id} e={e} />) : <div className="small muted">No matches. Add it as a new exercise below.</div>}</div>}
+          <div className="card col" style={{ gap: 10, background: '#17191E' }}>
+            <div className="b">Add as a new exercise</div>
+            <label className="col"><span className="label">Name</span><input className="input" value={draft.n} onChange={(e) => setDraft({ ...draft, n: e.target.value })} /></label>
+            <div className="col"><span className="label">Main muscles</span><Chips multi value={draft.p} onChange={(v: string[]) => setDraft({ ...draft, p: v })} options={MUSCLES.map((m) => [m.id, m.label] as [string, string])} /></div>
+            <div className="col"><span className="label">Equipment</span><Chips value={draft.eq} onChange={(v: string) => setDraft({ ...draft, eq: v })} options={EQ} /></div>
+            <div className="col"><span className="label">Movement</span><Chips value={draft.m} onChange={(v: string) => setDraft({ ...draft, m: v })} options={[['c', 'Compound'], ['i', 'Isolation']]} /></div>
+            <button type="button" className="btn primary" disabled={!draft.n.trim() || !draft.p.length}
+              onClick={() => { choose({ ...draft, n: draft.n.trim(), s: draft.s.filter((m) => !draft.p.includes(m)) }); toast(`${draft.n.trim()} will be added to your exercises`); }}>
+              Add as new exercise</button>
+            {!draft.p.length && <div className="xs" style={{ color: C.amber }}>Pick at least one main muscle.</div>}
+          </div>
+          <button type="button" className="btn" onClick={() => choose('skip')}>Don't import this exercise</button>
         </>}
       </Sheet>
     </div>

@@ -3,6 +3,7 @@
 // Set Type, Reps, Weight (lb|kg), Distance (mi|km), Set Duration (sec), Incline, Steps, Effort, Workout Notes.
 import { put, Workout, ExLog, SetLog, uid, getDB } from './store';
 import { allExercises, exByName, exById, isCompound, Ex } from './exercises';
+import { patternOf } from './similar';
 
 // GRAVL exercise name → library name, where the names differ.
 const ALIAS: Record<string, string> = {
@@ -117,17 +118,19 @@ export function readGravl(text: string): GravlPreview {
   return { sessions, exercises, setCount: parsed.length, from: dates[0] || '', to: dates[dates.length - 1] || '', unit };
 }
 
-function guessMuscles(n: string): { p: string[]; s: string[]; eq: string; m: string } {
+export function guessMuscles(n: string): { p: string[]; s: string[]; eq: string; m: string } {
   const t = n.toLowerCase();
-  const eq = /dumbbell/.test(t) ? 'dumbbell' : /barbell|ez bar/.test(t) ? 'barbell' : /cable|rope/.test(t) ? 'cable' : /machine|smith|plate|leverage/.test(t) ? 'machine' : /kettlebell/.test(t) ? 'kettlebells' : /band/.test(t) ? 'bands' : 'body only';
+  const eq = /dumbbell|\bdb\b/.test(t) ? 'dumbbell' : /smith/.test(t) ? 'machine' : /barbell|ez bar|ez-bar|\bbb\b|pendlay|landmine|yates|t.?bar|trap bar|hex bar|zercher|good morning|deadlift|back squat|front squat|bench press|overhead press/.test(t) ? 'barbell' : /cable|rope|pulley/.test(t) ? 'cable' : /machine|plate|leverage|hammer strength|belt squat|pendulum|hack|leg press|pec deck|lat pulldown|leg extension|leg curl|abduct|adduct|calf press/.test(t) ? 'machine' : /kettlebell|\bkb\b/.test(t) ? 'kettlebells' : /band/.test(t) ? 'bands' : 'body only';
   const rules: [RegExp, string[], string[]][] = [
     [/reverse fly|rear delt|face pull/, ['shoulders'], ['middle back']], [/curl/, /leg curl|hamstring/.test(t) ? ['hamstrings'] : ['biceps'], []],
+    [/landmine press|viking press|arnold|z press/, ['shoulders'], ['triceps']],
     [/tricep|skull|pushdown|dip/, ['triceps'], ['chest']], [/fly|chest|bench|push ?up/, ['chest'], ['triceps', 'shoulders']],
     [/shoulder|overhead|lateral|front raise|upright|military|arnold/, ['shoulders'], ['triceps']], [/shrug/, ['traps'], []],
-    [/pulldown|pull ?up|chin|pullover/, ['lats'], ['biceps']], [/row/, ['middle back'], ['lats', 'biceps']],
+    [/pulldown|pull ?up|\bchin|pullover/, ['lats'], ['biceps']], [/\brows?\b/, ['middle back'], ['lats', 'biceps']],
     [/deadlift|rdl|good morning|hamstring/, ['hamstrings'], ['glutes', 'lower back']], [/hip thrust|glute|bridge|kickback/, ['glutes'], ['hamstrings']],
     [/abduct/, ['abductors'], ['glutes']], [/adduct/, ['adductors'], []], [/calf/, ['calves'], []],
     [/squat|leg press|lunge|step|leg extension|split/, ['quadriceps'], ['glutes']], [/back extension|hyperext/, ['lower back'], ['glutes']],
+    [/\bpress\b/, ['chest'], ['triceps', 'shoulders']],
     [/crunch|plank|ab |abs|sit ?up|leg raise|knee raise|twist|rotation|v sit|rollout|mountain/, ['abdominals'], []],
   ];
   const hit = rules.find(([r]) => r.test(t));
@@ -136,23 +139,26 @@ function guessMuscles(n: string): { p: string[]; s: string[]; eq: string; m: str
 }
 
 // Writes the history. `choices` maps a GRAVL name to a library id, or to 'new' to add it as your own exercise.
-export function applyGravl(pv: GravlPreview, choices: Record<string, string | 'new' | 'skip'>) {
+export type NewEx = { n: string; p: string[]; s: string[]; eq: string; m: string };
+export type Choice = string | NewEx;
+export function applyGravl(pv: GravlPreview, choices: Record<string, Choice>) {
   const idFor: Record<string, string | null> = {};
   let created = 0;
   for (const x of pv.exercises) {
     if (x.cardio) { idFor[x.name] = null; continue; }
-    const c = choices[x.name] ?? x.match.exId ?? 'new';
+    const c: Choice = choices[x.name] ?? x.match.exId ?? 'new';
     if (c === 'skip') { idFor[x.name] = null; continue; }
-    if (c === 'new') {
-      const existing = exByName(x.name);
+    if (c === 'new' || typeof c === 'object') {
+      const spec: NewEx = typeof c === 'object' ? c : { n: x.name, ...guessMuscles(x.name) };
+      const existing = exByName(spec.n);
       if (existing) { idFor[x.name] = existing.id; continue; }
-      const g = guessMuscles(x.name);
-      const id = 'cx_gravl_' + x.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-      put('customEx', { id, u: 0, n: x.name, p: g.p, s: g.s, eq: g.eq, c: 'strength', i: 'Imported from GRAVL. Add your own how-to notes here.', m: g.m });
+      const id = 'cx_gravl_' + spec.n.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      put('customEx', { id, u: 0, n: spec.n.trim(), p: spec.p, s: spec.s, eq: spec.eq, c: 'strength', i: 'Imported from GRAVL. Add your own how-to notes here.', m: spec.m, needs: [] });
       idFor[x.name] = id; created++;
     } else idFor[x.name] = c;
   }
   let workouts = 0, cardio = 0, sets = 0;
+  const newNames = pv.exercises.filter((x) => idFor[x.name]?.startsWith('cx_gravl_')).map((x) => idFor[x.name]!);
   const cardioSet = new Set(pv.exercises.filter((x) => x.cardio).map((x) => x.name));
   for (const s of pv.sessions) {
     const sid = 'gravl_' + s.key.replace(/[^0-9A-Za-z]+/g, '_');
@@ -177,5 +183,21 @@ export function applyGravl(pv: GravlPreview, choices: Record<string, string | 'n
       if (minutes > 0) { put('cardio', { id: sid + '_c', u: 0, date: s.date, kind: 'other', mode: cr[0].exercise, minutes }); cardio++; }
     }
   }
-  return { workouts, cardio, sets, created };
+  return { workouts, cardio, sets, created, newIds: Array.from(new Set(newNames)) };
+}
+
+// Closest library exercises for a GRAVL name: shared words, same movement, same equipment.
+export function suggestMatches(name: string, n = 6) {
+  const a = norm(name);
+  const g = guessMuscles(name);
+  const pat = patternOf({ n: name } as Ex);
+  const eqOf = (e: Ex) => (e.eq === 'e-z curl bar' ? 'barbell' : e.eq);
+  return allExercises().filter((e) => ['strength', 'powerlifting'].includes(e.c))
+    .map((e) => {
+      const b = norm(e.n);
+      const words = a.filter((w) => b.includes(w)).length / new Set([...a, ...b]).size;
+      const sc = words * 3 + (pat !== 'other' && patternOf(e) === pat ? 1.5 : 0) + (eqOf(e) === g.eq ? 0.7 : 0) + (e.p[0] === g.p[0] ? 0.5 : 0) + (e.custom ? 0.3 : 0) - e.lv * 0.1;
+      return { e, sc };
+    })
+    .filter((x) => x.sc > 1).sort((x, y) => y.sc - x.sc).slice(0, n).map((x) => x.e);
 }

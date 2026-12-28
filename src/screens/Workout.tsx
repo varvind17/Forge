@@ -4,6 +4,7 @@ import { useDB, put, remove, setSettings, Workout, ExLog, SetLog, getDB } from '
 import { exById, searchExercises, activeGym, muscleLabel, isCompound, Ex, loadOptions, roundTo } from '../lib/exercises';
 import { bestE1rm, e1rm, prFor, exHistory, currentLevel } from '../lib/analytics';
 import { similarExercises, suggestLoad } from '../lib/programs';
+import { startingShape } from '../lib/similar';
 import { I, Icon, Sheet, wDisp, wIn, unitW, fmtMin, toast, C, fmtDate, ConfirmButton } from '../components/ui';
 import { startRest, stopRest, adjustRest, getRest, onRest, keepAwake, unlockAudio } from '../lib/sound';
 import { hasKey, parseWorkoutCommand } from '../lib/claude';
@@ -70,13 +71,13 @@ export default function WorkoutScreen({ id }: { id: string }) {
   const removeEx = (i: number) => save({ ex: w.ex.filter((_, j) => j !== i) });
   const newExLog = (e: Ex, sets = 3, lo = 8, hi = 12): ExLog => {
     const sug = suggestLoad(e, lo, hi, 'double', g);
-    return { key: 'added', exId: e.id, rest: isCompound(e) ? getDB().settings.rest.compound : getDB().settings.rest.isolation, repLo: lo, repHi: hi, added: true,
+    return { key: 'added', exId: e.id, rest: isCompound(e) ? getDB().settings.rest.compound : getDB().settings.rest.isolation, repLo: lo, repHi: hi, added: true, note: sug.note,
       sets: Array.from({ length: sets }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })) };
   };
   const swapTo = (i: number, e: Ex) => {
     const old = w.ex[i];
     const sug = suggestLoad(e, old.repLo, old.repHi, 'double', g);
-    setEx(i, { ...old, exId: e.id, sets: old.sets.map((s) => (s.done ? s : { ...s, tw: sug.w, tr: sug.r, w: null, r: null })) });
+    setEx(i, { ...old, exId: e.id, note: sug.note, sets: old.sets.map((s) => (s.done ? s : { ...s, tw: sug.w, tr: sug.r, w: null, r: null })) });
     if (old.key !== 'added') setSettings((st) => ({ slotPrefs: { ...st.slotPrefs, [old.key]: e.id } }));
     setSwapIdx(null);
   };
@@ -94,8 +95,9 @@ export default function WorkoutScreen({ id }: { id: string }) {
     if (m) {
       const e = findEx(m[2]);
       if (e) {
-        const sets = m[1] ? (NUM[m[1]] || parseInt(m[1], 10)) : 3;
-        const lo = m[3] ? +m[3] : 8, hi = m[4] ? +m[4] : m[3] ? +m[3] : 12;
+        const shape = startingShape(e);
+        const sets = m[1] ? (NUM[m[1]] || parseInt(m[1], 10)) : shape.sets;
+        const lo = m[3] ? +m[3] : shape.lo, hi = m[4] ? +m[4] : m[3] ? +m[3] : shape.hi;
         save({ ex: [...w.ex, newExLog(e, sets, lo, hi)] }); setCmd(''); setCmdMsg(`Added ${e.n} · ${sets} × ${lo === hi ? lo : `${lo}–${hi}`}`); return;
       }
     }
@@ -110,7 +112,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
         const j = await parseWorkoutCommand(text, w.ex.map((x) => exById(x.exId)?.n || ''));
         const e = j.exercise ? findEx(String(j.exercise)) : null;
         const reps = String(j.reps || '8-12').split(/[-–]/).map((x: string) => parseInt(x, 10));
-        if (j.action === 'add' && e) { save({ ex: [...w.ex, newExLog(e, +j.sets || 3, reps[0] || 8, reps[1] || reps[0] || 12)] }); setCmd(''); setCmdMsg(`Added ${e.n}`); return; }
+        if (j.action === 'add' && e) { save({ ex: [...w.ex, newExLog(e, +j.sets || startingShape(e).sets, reps[0] || startingShape(e).lo, reps[1] || reps[0] || startingShape(e).hi)] }); setCmd(''); setCmdMsg(`Added ${e.n}`); return; }
         if (j.action === 'swap' && e) {
           const i = w.ex.findIndex((x) => (exById(x.exId)?.n || '').toLowerCase() === String(j.replace || '').toLowerCase());
           if (i >= 0) { swapTo(i, e); setCmd(''); setCmdMsg(`Swapped to ${e.n}`); return; }

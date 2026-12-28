@@ -4,6 +4,7 @@ import { useDB, put, remove, uid, getDB, Workout } from '../lib/store';
 import { searchExercises, exById, activeGym, available, requirements, muscleLabel, MUSCLES, FOCUS_GROUPS, Ex, isCompound, EQUIPMENT_GROUPS } from '../lib/exercises';
 import { exHistory, e1rm } from '../lib/analytics';
 import { suggestLoad } from '../lib/programs';
+import { startingShape } from '../lib/similar';
 import { I, Icon, Back, Toggle, wDisp, fmtDate, toast, Chips, C } from '../components/ui';
 
 const CATS: [string, string, string[]][] = [['str', 'Strength', ['strength', 'powerlifting', 'olympic weightlifting', 'strongman']], ['yoga', 'Yoga & stretches', ['yoga', 'stretching']], ['cardio', 'Cardio & plyo', ['cardio', 'plyometrics']]];
@@ -22,9 +23,11 @@ export default function Library({ pickFor, replaceIndex }: { pickFor?: string; r
   const total = useMemo(() => searchExercises('', {}).length, [db.customEx]);
   const pick = (e: Ex) => {
     const w = db.workouts[pickFor!] as Workout;
-    const sug = suggestLoad(e, 8, 12, 'double', g);
-    const log = { key: 'added', exId: e.id, rest: isCompound(e) ? db.settings.rest.compound : db.settings.rest.isolation, repLo: 8, repHi: 12, added: true, sets: Array.from({ length: 3 }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })) };
-    const ex = replaceIndex !== undefined ? w.ex.map((x, i) => (i === replaceIndex ? { ...x, exId: e.id, sets: x.sets.map((s) => (s.done ? s : { ...s, tw: sug.w, tr: sug.r })) } : x)) : [...w.ex, log];
+    const shape = startingShape(e);
+    const cur = replaceIndex !== undefined ? w.ex[replaceIndex] : null;
+    const sug = cur ? suggestLoad(e, cur.repLo, cur.repHi, 'double', g) : suggestLoad(e, shape.lo, shape.hi, 'double', g);
+    const log = { key: 'added', exId: e.id, rest: isCompound(e) ? db.settings.rest.compound : db.settings.rest.isolation, repLo: shape.lo, repHi: shape.hi, added: true, note: sug.note, sets: Array.from({ length: shape.sets }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })) };
+    const ex = replaceIndex !== undefined ? w.ex.map((x, i) => (i === replaceIndex ? { ...x, exId: e.id, note: sug.note, sets: x.sets.map((s) => (s.done ? s : { ...s, tw: sug.w, tr: sug.r })) } : x)) : [...w.ex, log];
     put('workouts', { ...w, ex });
     toast(replaceIndex !== undefined ? `Swapped to ${e.n}` : `Added ${e.n}`);
     nav.back();
