@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 export type Rec = { id: string; u: number; del?: boolean };
 
-export type SetLog = { tw: number | null; tr: number; w: number | null; r: number | null; done: boolean; t?: number; warm?: boolean };
+export type SetLog = { tw: number | null; tr: number; w: number | null; r: number | null; done: boolean; t?: number; warm?: boolean; rir?: number };
 export type ExLog = { key: string; exId: string; sets: SetLog[]; rest: number; repLo: number; repHi: number; note?: string; added?: boolean };
 export type Workout = Rec & {
   date: string; startedAt: number; endedAt?: number; status: 'active' | 'done';

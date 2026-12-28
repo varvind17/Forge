@@ -36,6 +36,7 @@ export default function Welcome() {
       <div className="col"><span className="label">Program</span><Chips value={program} onChange={setProgram} options={PROGRAMS.map((p) => [p.id, p.name] as [string, string])} /></div>
       <div className="col"><span className="label">Diet type</span><Chips value={diet} onChange={setDiet} options={DIET_TYPES.map((d) => [d.id, d.label] as [string, string])} /></div>
       <button type="button" className="btn primary lg" onClick={finish}>Start</button>
+      <button type="button" className="btn" onClick={() => { finish(); nav.go('importGravl'); }}>Start and import my GRAVL history</button>
     </div>
   );
 }

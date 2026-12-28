@@ -16,15 +16,16 @@ import Settings, { Programs, DietSettings, GymEditor, GymList } from './screens/
 import CardioScreen from './screens/Cardio';
 import History, { WorkoutView } from './screens/History';
 import Welcome from './screens/Welcome';
+import ImportGravl from './screens/ImportGravl';
 
 const SCREENS: Record<string, React.FC<any>> = {
   home: Home, train: Train, workout: WorkoutScreen, library: Library, exercise: ExerciseDetail, customExercise: CustomExercise,
   yoga: Yoga, yogaPlayer: YogaPlayer, eat: Eat, addFood: AddFood, eatTrends: EatTrends, body: Body, weight: WeightScreen,
   rings: RingsScreen, settings: Settings, programs: Programs, diet: DietSettings, gym: GymEditor, gyms: GymList, cardio: CardioScreen,
-  history: History, workoutView: WorkoutView, welcome: Welcome,
+  history: History, workoutView: WorkoutView, welcome: Welcome, importGravl: ImportGravl,
 };
 const TABS: [string, string, React.ReactNode][] = [['home', 'Home', Icon.home], ['train', 'Train', Icon.train], ['yoga', 'Yoga', Icon.yoga], ['eat', 'Eat', Icon.eat], ['body', 'Body', Icon.body]];
-const TAB_OF: Record<string, string> = { home: 'home', rings: 'home', settings: 'home', programs: 'home', diet: 'home', gym: 'train', gyms: 'train', train: 'train', workout: 'train', library: 'train', exercise: 'train', customExercise: 'train', cardio: 'train', history: 'train', workoutView: 'train', yoga: 'yoga', yogaPlayer: 'yoga', eat: 'eat', addFood: 'eat', eatTrends: 'eat', body: 'body', weight: 'body' };
+const TAB_OF: Record<string, string> = { home: 'home', rings: 'home', settings: 'home', programs: 'home', diet: 'home', importGravl: 'home', gym: 'train', gyms: 'train', train: 'train', workout: 'train', library: 'train', exercise: 'train', customExercise: 'train', cardio: 'train', history: 'train', workoutView: 'train', yoga: 'yoga', yogaPlayer: 'yoga', eat: 'eat', addFood: 'eat', eatTrends: 'eat', body: 'body', weight: 'body' };
 const NO_TABBAR = new Set(['workout', 'yogaPlayer', 'welcome']);
 
 export default function App() {

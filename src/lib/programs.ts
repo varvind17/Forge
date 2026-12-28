@@ -1,6 +1,6 @@
 import { getDB, today, uid, Workout, ExLog, SetLog, Gym, list } from './store';
 import { exByName, exById, available, loadOptions, roundTo, nextUp, isCompound, Ex, FOCUS_GROUPS, activeGym, allExercises } from './exercises';
-import { exHistory, doneWorkouts, currentLevel, maxDifficulty, strain, bestE1rm } from './analytics';
+import { exHistory, doneWorkouts, currentLevel, maxDifficulty, strain, bestE1rm, currentE1rm, weightFor, daysBetween } from './analytics';
 
 // Candidate exercises for each movement slot, best first. Names match the exercise library.
 export const SLOTS: Record<string, { label: string; c: string[] }> = {
@@ -89,7 +89,12 @@ export function pickExercise(slot: string, g: Gym, maxLv: number, exclude: strin
   const pref = getDB().settings.slotPrefs[slot];
   if (pref) { const e = exById(pref); if (e && available(e, g) && !exclude.includes(e.id)) return e; }
   const cands = (SLOTS[slot]?.c || []).map((n) => exByName(n)).filter(Boolean) as Ex[];
-  return cands.find((e) => e.lv <= maxLv && available(e, g) && !exclude.includes(e.id)) || cands.find((e) => available(e, g) && !exclude.includes(e.id));
+  const ok = cands.filter((e) => e.lv <= maxLv && available(e, g) && !exclude.includes(e.id));
+  // Prefer a lift you've done recently (e.g. from imported history) so weights carry over.
+  const used = ok.map((e) => ({ e, h: exHistory(e.id) })).filter((x) => x.h.length && daysBetween(x.h[x.h.length - 1].date, today()) <= 120)
+    .sort((a, b) => b.h[b.h.length - 1].ts - a.h[a.h.length - 1].ts);
+  if (used.length) return used[0].e;
+  return ok[0] || cands.find((e) => available(e, g) && !exclude.includes(e.id));
 }
 export function similarExercises(exId: string, g: Gym, maxLv = 2) {
   const e = exById(exId); if (!e) return [];
@@ -125,6 +130,15 @@ export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'lin
     return { w: null, r: Math.round((lo + hi) / 2) };
   }
   const topW = Math.max(...last.sets.map((x) => x.w || 0)) || null;
+  // Imported history or a different rep range: work from the strength estimate instead.
+  const sameRange = last.repHi === hi && last.repLo === lo && last.src !== 'gravl';
+  if (!sameRange && topW) {
+    const est = currentE1rm(e.id);
+    if (est) {
+      const reps = mode === 'linear' ? hi : Math.round((lo + hi) / 2);
+      return { w: roundTo(opts, weightFor(est.e1rm, reps, 2), 'down'), r: reps };
+    }
+  }
   if (mode === 'linear') {
     const ok = last.sets.every((x) => (x.r || 0) >= hi);
     if (!topW) return { w: null, r: hi };
@@ -134,7 +148,6 @@ export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'lin
     if (fails >= 3) return { w: roundTo(opts, topW * 0.9, 'down'), r: hi };
     return { w: topW, r: hi };
   }
-  const sameRange = last.repHi === hi;
   const hitTop = last.sets.every((x) => (x.r || 0) >= hi);
   if (!topW) return { w: null, r: Math.min(hi, Math.max(...last.sets.map((x) => x.r || 0)) + 1) };
   if (hitTop && sameRange) return { w: nextUp(opts, topW), r: lo };

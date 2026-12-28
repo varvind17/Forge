@@ -14,12 +14,12 @@ const working = (s: SetLog) => s.done && !s.warm && (s.r || 0) > 0;
 
 // History of one exercise: each session's working sets.
 export function exHistory(exId: string, beforeTs = Infinity) {
-  const out: { date: string; ts: number; sets: SetLog[]; repHi: number; repLo: number }[] = [];
+  const out: { date: string; ts: number; sets: SetLog[]; repHi: number; repLo: number; src: string }[] = [];
   for (const w of doneWorkouts()) {
     if (w.startedAt >= beforeTs) continue;
     for (const e of w.ex) if (e.exId === exId) {
       const sets = e.sets.filter(working);
-      if (sets.length) out.push({ date: w.date, ts: w.startedAt, sets, repHi: e.repHi, repLo: e.repLo });
+      if (sets.length) out.push({ date: w.date, ts: w.startedAt, sets, repHi: e.repHi, repLo: e.repLo, src: w.programId });
     }
   }
   return out;
@@ -172,3 +172,20 @@ export function levelFor(xp: number) {
 }
 export const currentLevel = () => levelFor(xpTotal());
 export const maxDifficulty = (level: number) => (level >= 10 ? 2 : level >= 5 ? 1 : 0);
+
+// Current strength estimate for an exercise from its last few sessions. Reps in reserve (from
+// GRAVL's effort rating) count toward the estimate; older history is scaled down for detraining.
+export function currentE1rm(exId: string) {
+  const hist = exHistory(exId);
+  if (!hist.length) return null;
+  const recent = hist.slice(-3);
+  let best = 0;
+  for (const h of recent) for (const s of h.sets) if (s.w && s.r && s.r <= 15) best = Math.max(best, s.w * (1 + (s.r + (s.rir || 0)) / 30));
+  if (!best) return null;
+  const last = hist[hist.length - 1];
+  const days = daysBetween(last.date, today());
+  const f = days > 120 ? 0.85 : days > 60 ? 0.9 : days > 21 ? 0.95 : 1;
+  return { e1rm: best * f, lastDate: last.date, days, sessions: hist.length, last };
+}
+// Weight for a target number of reps, leaving `rir` reps in reserve.
+export const weightFor = (e1: number, reps: number, rir = 2) => e1 / (1 + (reps + rir) / 30);
