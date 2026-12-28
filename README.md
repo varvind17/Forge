@@ -1,0 +1,90 @@
+# Forge — lift, cardio, yoga, food, body
+
+**Open the app:** https://varvind17.github.io/forge-fitness/ (on iPhone: open in Safari → Share → Add to Home Screen)
+
+A phone-first web app (PWA) that installs to your iPhone home screen, works offline, keeps data on the phone, and syncs to Dropbox.
+
+## What's in it
+
+- **Home**: Train / Cardio / Diet rings, morning weigh-in, strain alert with a yoga swap, and an "Up next" queue you can stack, plus a time picker (20–90 min).
+- **Train**:
+  - Five programs: Adaptive Full Body, StrongLifts 5×5, Push/Pull/Legs, Upper/Lower (PHUL) and 5/3/1 Boring But Big.
+  - Gym presets with editable equipment and loadable weights (dumbbell range, plates, kettlebells).
+  - Monthly focus muscles and levels (Novice → Intermediate → Advanced).
+  - Workout logger:
+    - rest countdown with beeps, plus a workout count-up timer
+    - %1RM on each set, PR badges, how-tos, history
+    - swap to a similar exercise
+    - add exercises by typing or speaking ("add 3 sets of face pulls")
+- **Exercise library**: 955 exercises with written how-tos, plus any you add yourself.
+- **Cardio**: an aerobic base plan (Zone 2 minutes that grow about 10% a week, plus a weekly 4×4 interval session), a guided timer and manual logging.
+- **Yoga & mobility**: 7 guided flows with a timer and beeps, a recovery suggestion when strain is high, and monthly mobility and balance tests.
+- **Eat**:
+  - Macro rings and calories.
+  - Several ways to log food: built-in foods (filtered to your diet type), your own foods, packaged-food search and barcode scan (Open Food Facts), and Claude estimates from a text description or a photo.
+  - Meal ideas for your diet type.
+  - Week, month and 3-month trends.
+- **Body**: strain per muscle, weekly sets compared with your target, strength change per muscle, and a weight trend with cut/maintain/bulk phases.
+- **Settings**: Claude API key and model, Dropbox sync, timers and sounds, diet type, goal and protein per kg, units, and import/export.
+
+## 1. Host it (pick one)
+
+It's a static site: the files in `dist/` (or `forge-app-site.zip`). It needs **https**.
+
+- **Netlify Drop (fastest)**: go to app.netlify.com/drop, sign in, and drag the unzipped site folder onto the page. You get an `https://….netlify.app` address.
+- **Cloudflare Pages**: Workers & Pages → Create → Pages → Upload assets → upload the site folder.
+- **GitHub Pages**: make a repo, put the site files at its root (or build with `npm run build` from the source), then turn on Settings → Pages → Deploy from branch.
+
+## 2. Install on iPhone
+
+Open the address in **Safari** → Share → **Add to Home Screen**. It opens full screen and works offline after the first load.
+
+## 3. Claude API key (optional, for AI features)
+
+1. Create a key at console.anthropic.com.
+2. In Forge, go to Settings → Claude AI, paste the key, then tap **Save & test**.
+
+The key stays on that device. It is never synced, and it is sent only to Anthropic's API.
+
+## 4. Dropbox sync (one-time setup)
+
+1. Go to dropbox.com/developers/apps → **Create app** → **Scoped access** → **App folder** → name it (e.g. `forge-sync`).
+2. On the **Permissions** tab, tick `files.content.read` and `files.content.write`, then **Submit**.
+3. On the **Settings** tab, under OAuth 2 → Redirect URIs, add your app's exact address (Forge shows it under Settings → Dropbox sync, e.g. `https://your-site.netlify.app/`).
+4. Copy the **App key**. In Forge, go to Settings → Dropbox sync, paste the key, then tap **Connect** and allow access.
+
+How sync works:
+
+- Forge keeps `/Apps/<your app>/forge-data.json` in Dropbox, plus a daily copy in `/backups`.
+- It syncs when the app opens, when it goes to the background, and a few seconds after changes.
+- Each device merges record by record, and the newest edit wins.
+
+## Develop
+
+```
+npm install
+npm run dev      # local dev server
+npm run build    # outputs dist/
+```
+
+The code lives in `src/`:
+
+- `lib/`: data store and merge, programs, analytics, nutrition, Claude and Dropbox clients, sounds
+- `screens/`: one file per screen
+- `data/`: exercises, foods and yoga flows
+
+## Notes and sources
+
+- **Exercise library**: based on free-exercise-db (public domain, see `src/data/EXERCISES_LICENSE.txt`), plus exercises and yoga poses written for this app.
+- **Food values**: built-in values are approximate. Packaged foods come from Open Food Facts.
+- **Strain**:
+  - Each completed set credits its main muscle 1.0 and helper muscles 0.5.
+  - That load decays with a 48 h half-life (72 h for legs and low back).
+  - Strain is the remaining load as a share of 60% of the muscle's weekly set target. The target scales with level and is 40% higher for focus muscles.
+- **Estimated 1RM**: Epley formula, using sets of 12 reps or fewer.
+- **Weight trend**: a smoothed (EMA) average of about 10 days. The phase comes from the 14-day rate: below −0.25% of body weight per week is a cut, above +0.25% is a bulk.
+- **Calories**:
+  - Maintenance starts from Mifflin-St Jeor (if height, age and sex are set) or 15 kcal/lb.
+  - It then adapts from 14+ days of logs and your weight trend.
+  - Cut and bulk rates are set as a percentage of body weight per week.
+- **Timers**: phones pause web apps in the background, so keep Forge open during rest to hear the beep.
