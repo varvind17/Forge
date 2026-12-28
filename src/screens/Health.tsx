@@ -29,8 +29,13 @@ export default function Health() {
     toast(r.days || r.workouts ? `Imported ${r.days} days${r.workouts ? `, ${r.workouts} workouts` : ''}` : "Couldn't read any Health data from that");
   };
   const paste = async () => {
-    try { run(await navigator.clipboard.readText()); }
-    catch { setShowPaste(true); toast('Paste it into the box below'); }
+    // Home-screen web apps on iPhone sometimes get an empty clipboard back; fall back to a box you paste into.
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t.trim()) { run(t); return; }
+    } catch {}
+    setShowPaste(true);
+    toast('Long-press the box below and tap Paste');
   };
   const file = async (f: File) => run(await f.text());
   const latest = (Object.keys(METRICS) as MetricId[]).filter((m) => m !== 'weight').map((m) => [m, latestHealth(m)] as const).filter(([, v]) => v);
