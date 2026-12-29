@@ -6,6 +6,8 @@ import { exHistory, e1rm } from '../lib/analytics';
 import { suggestLoad } from '../lib/programs';
 import { startingShape } from '../lib/similar';
 import { I, Icon, Back, Toggle, wDisp, fmtDate, toast, Chips, C } from '../components/ui';
+import { Thumb, BigPicture, ImageSheet } from '../components/thumb';
+import { exKey, builtinUrls, kindOf } from '../lib/images';
 
 const CATS: [string, string, string[]][] = [['str', 'Strength', ['strength', 'powerlifting', 'olympic weightlifting', 'strongman']], ['yoga', 'Yoga & stretches', ['yoga', 'stretching']], ['cardio', 'Cardio & plyo', ['cardio', 'plyometrics']]];
 
@@ -18,6 +20,7 @@ export default function Library({ pickFor, replaceIndex }: { pickFor?: string; r
   const [cat, setCat] = useState('str');
   const [onlyMine, setOnlyMine] = useState(!!pickFor);
   const [open, setOpen] = useState<string | null>(null);
+  const [pic, setPic] = useState<Ex | null>(null);
   const cats = CATS.find((c) => c[0] === cat)![2];
   const results = useMemo(() => searchExercises(q, { group, gym: onlyMine ? g : null, cats: [...cats, ...(cat === 'str' ? [] : [])] }), [q, group, cat, onlyMine, db.customEx, g]);
   const total = useMemo(() => searchExercises('', {}).length, [db.customEx]);
@@ -49,10 +52,13 @@ export default function Library({ pickFor, replaceIndex }: { pickFor?: string; r
           const isOpen = open === e.id;
           return (
             <div key={e.id} style={{ borderTop: '1px solid #22252B', padding: '8px 0' }}>
-              <button type="button" aria-expanded={isOpen} className="row" style={{ width: '100%', background: 'none', border: 0, padding: 0, textAlign: 'left', minHeight: 44 }} onClick={() => setOpen(isOpen ? null : e.id)}>
+              <div className="row" style={{ gap: 12 }}>
+              <Thumb k={exKey(e.id)} builtin={builtinUrls(e.id)[0]} kind={kindOf(e)} size={48} onClick={() => setPic(e)} label={`Picture of ${e.n}`} />
+              <button type="button" aria-expanded={isOpen} className="row grow" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', minHeight: 44 }} onClick={() => setOpen(isOpen ? null : e.id)}>
                 <div className="grow"><div className="b">{e.n}{e.custom && <span className="xs" style={{ color: C.lime }}> · yours</span>}</div><div className="xs muted" style={{ marginTop: 2 }}>{e.p.map(muscleLabel).join(', ')} · {e.eq}{!available(e, g) ? ' · needs other equipment' : ''}</div></div>
                 <span className="muted" style={{ fontSize: 18 }}>{isOpen ? '–' : '+'}</span>
               </button>
+              </div>
               {isOpen && <div className="col" style={{ gap: 8, marginTop: 6 }}>
                 <p className="note" style={{ margin: 0 }}>{e.i || 'No description yet.'}</p>
                 <div className="row">
@@ -66,6 +72,7 @@ export default function Library({ pickFor, replaceIndex }: { pickFor?: string; r
         {results.length > 150 && <div className="empty">Showing 150 of {results.length}. Search to narrow it down.</div>}
         {!results.length && <div className="empty">Nothing matches. Turn off the equipment filter, or add your own exercise.</div>}
       </div>
+      {pic && <ImageSheet open onClose={() => setPic(null)} k={exKey(pic.id)} name={pic.n} kind={kindOf(pic)} builtins={builtinUrls(pic.id)} />}
     </div>
   );
 }
@@ -74,6 +81,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const nav = useNav();
   const db = useDB();
   const e = exById(id);
+  const [pic, setPic] = useState(false);
   if (!e) return <div className="screen"><Back onClick={nav.back} /><div className="empty">Not found.</div></div>;
   const hist = exHistory(id).slice().reverse();
   const req = requirements(e).filter((r) => r.length && r[0] !== '__special__');
@@ -82,6 +90,9 @@ export function ExerciseDetail({ id }: { id: string }) {
     <div className="screen fadein">
       <Back onClick={nav.back} />
       <div><h1 className="h1">{e.n}</h1><div className="sub" style={{ marginTop: 4 }}>{e.p.map(muscleLabel).join(', ')}{e.s.length ? ` · also ${e.s.map(muscleLabel).join(', ')}` : ''}</div></div>
+      <BigPicture k={exKey(e.id)} builtins={builtinUrls(e.id)} height={170} onEdit={() => setPic(true)} />
+      <button type="button" className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPic(true)}><I d={Icon.camera} size={14} />{builtinUrls(e.id).length ? 'Change picture' : 'Add a picture'}</button>
+      <ImageSheet open={pic} onClose={() => setPic(false)} k={exKey(e.id)} name={e.n} kind={kindOf(e)} builtins={builtinUrls(e.id)} />
       <div className="chips"><span className="tag">{e.eq}</span><span className="tag">{['Beginner', 'Intermediate', 'Advanced'][e.lv]}</span>{e.m && <span className="tag">{e.m === 'c' ? 'Compound' : 'Isolation'}</span>}</div>
       <div className="card"><div className="label" style={{ marginBottom: 6 }}>How to</div><p className="note" style={{ margin: 0 }}>{e.i || 'No description.'}</p></div>
       {req.length > 0 && <div className="card"><div className="label" style={{ marginBottom: 6 }}>Needs</div><div className="small">{req.map((r) => r.slice(0, 3).join(' or ')).join(' + ')}</div>

@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { useDB, put, remove, setSettings, Workout, ExLog, SetLog, getDB } from '../lib/store';
-import { exById, searchExercises, activeGym, muscleLabel, isCompound, Ex, loadOptions, roundTo } from '../lib/exercises';
+import { exById, searchExercises, activeGym, muscleLabel, isCompound, Ex, loadOptions, roundTo, platesPerSide } from '../lib/exercises';
+import { Thumb, ImageSheet } from '../components/thumb';
+import { exKey, builtinUrls, kindOf } from '../lib/images';
 import { bestE1rm, e1rm, prFor, exHistory } from '../lib/analytics';
 import { similarExercises, suggestLoad, adjustAfterSet, warmupSets, EFFORT_RIR, effortOf, Effort } from '../lib/programs';
 import { startingShape } from '../lib/similar';
@@ -23,6 +25,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
   const [cmdMsg, setCmdMsg] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [rateKey, setRateKey] = useState<string | null>(null);
+  const [picIdx, setPicIdx] = useState<number | null>(null);
   const g = activeGym();
 
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); const off = onRest(() => tick((x) => x + 1)); keepAwake(true); return () => { clearInterval(t); off(); }; }, []);
@@ -195,7 +198,8 @@ export default function WorkoutScreen({ id }: { id: string }) {
         const firstOpen = ex.sets.findIndex((s) => !s.done);
         return (
           <section key={i} className="card col" style={{ gap: 10, borderColor: i === activeI ? '#3A4A22' : undefined }}>
-            <div className="between" style={{ alignItems: 'flex-start' }}>
+            <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+              {e && <Thumb k={exKey(e.id)} builtin={builtinUrls(e.id)[0]} kind={kindOf(e)} size={56} onClick={() => setPicIdx(i)} label={`Picture of ${e.n}`} />}
               <div className="grow">
                 <h2 className="display" style={{ fontSize: 20, fontWeight: 600 }}>{e?.n || 'Unknown exercise'}</h2>
                 <div className="small muted" style={{ marginTop: 2 }}>{e?.p.map(muscleLabel).join(' · ')}{e?.s.length ? ' · ' + e.s.slice(0, 2).map(muscleLabel).join(' · ') : ''}</div>
@@ -243,6 +247,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
                     {(s.done || isNext) && <I d={Icon.check} size={18} color={s.done ? '#0B0C0E' : C.lime} w={3} />}
                   </button>
                 </div>
+                {isNext && (() => { const dw = drafts[dk(i, j, 'w')]; const pl = platesPerSide(dw ? wIn(parseFloat(dw)) : wv, e, g); return pl ? <div className="xs muted" style={{ paddingLeft: 36 }}>{pl.per.length ? <>Each side: <b style={{ color: 'var(--text)' }}>{pl.per.join(' + ')}</b> lb</> : 'Empty bar'} · {pl.bar} lb bar{!pl.exact ? ' · not exact with your plates' : ''}</div> : null; })()}
                 {askEffort && (
                   <div className="effort-ask" role="group" aria-label={`Set ${setNo}: how many more reps could you have done?`}>
                     <div className="xs muted">Set {setNo}: how many more reps could you have done?</div>
@@ -289,6 +294,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
         </div>
       )}
 
+      {picIdx !== null && (() => { const pe = exById(w.ex[picIdx]?.exId); return pe ? <ImageSheet open onClose={() => setPicIdx(null)} k={exKey(pe.id)} name={pe.n} kind={kindOf(pe)} builtins={builtinUrls(pe.id)} /> : null; })()}
       <Sheet open={swapIdx !== null} onClose={() => setSwapIdx(null)} label="Swap exercise">
         {swapIdx !== null && <>
           <div className="b">Swap {exById(w.ex[swapIdx].exId)?.n}</div>

@@ -3,7 +3,7 @@ import { useNav } from '../nav';
 import { useDB, getSecrets, today } from '../lib/store';
 import { Seg, C, wDisp, unitW, isKg, fmtDate } from '../components/ui';
 import { LineChart, BarChart, HBars, Legend } from '../components/charts';
-import { RANGES, Range, rangeDays, strengthWeeks, liftTrends, recentPRs, muscleSetsPerWeek, cardioWeeks, healthPoints, weeklyAverage, dietDays, dietWeeks, targets, weightPoints } from '../lib/stats';
+import { RANGES, Range, rangeDays, strengthWeeks, liftTrends, recentPRs, muscleSetsPerWeek, cardioWeeks, cardioTarget, healthPoints, weeklyAverage, dietDays, dietWeeks, targets, weightPoints } from '../lib/stats';
 import { METRICS, MetricId, latestHealth, hasHealth } from '../lib/health';
 import { trendRate, phaseOf, weightSeries, dateAdd } from '../lib/analytics';
 import { cardioPlan } from '../lib/daily';
@@ -99,7 +99,7 @@ function HealthChart({ metric, days, color }: { metric: MetricId; days: number; 
 
 function Cardio({ days, onSetup }: { days: number; onSetup: () => void }) {
   const weeks = useMemo(() => cardioWeeks(days), [days]);
-  const plan = cardioPlan(today());
+  const ct = cardioTarget();
   const avg = weeks.length ? weeks.reduce((a, w) => a + w.z2 + w.intervals + w.other, 0) / weeks.length : 0;
   const tw = weeks[weeks.length - 1];
   const vo2 = latestHealth('vo2'), rhr = latestHealth('rhr');
@@ -108,13 +108,13 @@ function Cardio({ days, onSetup }: { days: number; onSetup: () => void }) {
   const steps = healthPoints('steps', days);
   return <>
     <div className="grid2">
-      <Tile l="Cardio this week" v={tw ? r0(tw.z2 + tw.intervals + tw.other) : 0} s={<span className="muted">min</span>} sub={`Zone 2 ${plan.z2Done} of ${plan.z2Target} min planned`} />
+      <Tile l="Cardio this week" v={tw ? r0(tw.z2 + tw.intervals + tw.other) : 0} s={<span className="muted">min</span>} sub={ct.sub} />
       <Tile l="Average / week" v={r0(avg)} s={<span className="muted">min</span>} sub={`${weeks.reduce((a, w) => a + w.sessions, 0)} sessions in range`} />
       <Tile l="VO₂ max" v={vo2 ? vo2.value.toFixed(1) : '—'} sub={vo2 ? `Apple Health · ${fmtDate(vo2.date, { month: 'short', day: 'numeric' })}` : 'from Apple Health'} />
       <Tile l="Resting heart rate" v={rhr ? r0(rhr.value) : '—'} s={rhr ? <span className="muted">bpm</span> : undefined} sub={rhr ? `Apple Health · ${fmtDate(rhr.date, { month: 'short', day: 'numeric' })}` : 'from Apple Health'} />
     </div>
-    <Card title="Cardio minutes per week" right={`Z2 plan ${plan.z2Target} min`} note="Logged in Forge, plus cardio workouts brought in from Apple Health.">
-      <BarChart label="Cardio minutes per week by type" target={{ y: plan.z2Target, label: 'Zone 2 plan' }} bars={weeks.map((w) => ({ key: w.week, label: w.label, segs: [{ name: 'Zone 2', v: w.z2, color: COL.z2 }, { name: 'Intervals', v: w.intervals, color: COL.intervals }, { name: 'Other', v: w.other, color: COL.other }] }))} />
+    <Card title="Cardio minutes per week" right={`${ct.label} ${ct.target} min`} note="Logged in Forge, plus cardio workouts brought in from Apple Health.">
+      <BarChart label="Cardio minutes per week by type" target={{ y: ct.target, label: ct.label }} bars={weeks.map((w) => ({ key: w.week, label: w.label, segs: [{ name: 'Zone 2', v: w.z2, color: COL.z2 }, { name: 'Intervals', v: w.intervals, color: COL.intervals }, { name: 'Other', v: w.other, color: COL.other }] }))} />
     </Card>
     {!health ? (
       <button type="button" className="card col" style={{ gap: 6, textAlign: 'left', borderColor: '#3B4E78' }} onClick={onSetup}>

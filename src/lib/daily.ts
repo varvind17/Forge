@@ -50,7 +50,8 @@ export function rings(date = today()) {
   const st = getDB().settings;
   const rest = (st.dayPlan || {})[date] === 'rest';
   const yoga = yogaMinutes(date);
-  const session = rest || liftOn(date) || yoga >= 15 ? 1 : Math.min(1, cardioMinutes(date) / st.cardio.dailyTarget);
+  const planRun = list('cardio').some((c) => c.date === date && !!c.plan); // a run-plan session counts in full, whatever its length
+  const session = rest || liftOn(date) || yoga >= 15 || planRun ? 1 : Math.min(1, cardioMinutes(date) / st.cardio.dailyTarget);
   const mobility = Math.min(1, yoga / MOBILITY_MIN);
   const diet = dietRing(dayTotals(date));
   return { session, mobility, diet, rest, closed: session >= 1 && diet >= 1 };

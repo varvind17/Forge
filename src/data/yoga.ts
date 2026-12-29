@@ -1,3 +1,4 @@
+import { getDB } from '../lib/store';
 // Guided flows: [exercise id, seconds, sides]. Ids come from the exercise library (y_* are app-written poses).
 // short: a 5–10 min session that fits the optional daily mobility slot.
 export type Flow = { id: string; name: string; tags: string[]; for: string[]; items: [string, number, number?][]; short?: boolean };
@@ -21,7 +22,29 @@ export const FLOWS: Flow[] = [
   { id: 'lowback', name: 'Low back reset', tags: ['Low back', 'Core'], for: ['lower back', 'abdominals'],
     items: [['y_cat_cow', 60], ['y_childs_pose', 60], ['y_bird_dog', 60], ['y_bridge', 45], ['y_supine_twist', 45, 2], ['y_happy_baby', 45], ['y_cobra', 30], ['y_breathing', 90]] },
 ];
-export const flowSeconds = (f: Flow) => f.items.reduce((a, [, s, sides]) => a + s * (sides || 1), 0) + f.items.length * 5;
+// Holds are kept to 30–45 s per pose (per side). 'auto' uses the flow's time capped at 45 s; 30 or 45 sets every hold.
+// With "repeat long stretches" on, poses written for 90 s or more come back for a second round, which adds up to
+// about the 60–90 s of total stretch per muscle that flexibility research supports, without any single long hold.
+export const HOLD_MAX = 45;
+export const PREP = 5;
+export type Step = { id: string; sec: number; side: string; round: number; rounds: number };
+export function holdFor(sec: number, hold: 'auto' | 30 | 45 = getDB().settings.yogaHold || 'auto') {
+  return hold === 'auto' ? Math.min(sec, HOLD_MAX) : hold;
+}
+export function flowSteps(f: Flow): Step[] {
+  const st = getDB().settings;
+  return f.items.flatMap(([id, sec, sides]) => {
+    const hold = holdFor(sec, st.yogaHold || 'auto');
+    const rounds = st.yogaRepeat && sec >= 90 ? 2 : 1;
+    const out: Step[] = [];
+    for (let r = 1; r <= rounds; r++) {
+      if (sides) out.push({ id, sec: hold, side: 'Left side', round: r, rounds }, { id, sec: hold, side: 'Right side', round: r, rounds });
+      else out.push({ id, sec: hold, side: '', round: r, rounds });
+    }
+    return out;
+  });
+}
+export const flowSeconds = (f: Flow) => { const s = flowSteps(f); return s.reduce((a, x) => a + x.sec, 0) + s.length * PREP; };
 
 export const TESTS: { id: string; name: string; unit: string; sides: boolean; how: string; higher: boolean }[] = [
   { id: 'knee_wall', name: 'Ankle · knee-to-wall', unit: 'cm', sides: true, higher: true, how: 'Half-kneel facing a wall. Keep the heel down and touch the knee to the wall; measure the furthest toe-to-wall distance that still works.' },

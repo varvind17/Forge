@@ -1,7 +1,7 @@
 import raw from '../data/exercises.json';
 import { getDB, list, Gym } from './store';
 
-export type Ex = { id: string; n: string; lv: number; m: string; eq: string; p: string[]; s: string[]; c: string; f: string; i: string; custom?: boolean; needs?: string[] };
+export type Ex = { id: string; n: string; lv: number; m: string; eq: string; p: string[]; s: string[]; c: string; f: string; i: string; custom?: boolean; needs?: string[]; img?: number };
 const BASE: Ex[] = raw as any;
 
 export const MUSCLES: { id: string; label: string; big: boolean }[] = [
@@ -137,7 +137,7 @@ export function loadOptions(e: Ex | undefined, g: Gym): number[] | null {
   if (!e) return null;
   if (e.eq === 'dumbbell') {
     if (gymHas(g, 'Adjustable dumbbells') && !(g.dbTo > 0)) return range(5, 90, 2.5);
-    if (g.dbTo > 0) return range(g.dbFrom || g.dbStep, g.dbTo, g.dbStep || 5);
+    if (g.dbTo > 0) { const miss = new Set(g.dbMissing || []); const r = range(g.dbFrom || g.dbStep, g.dbTo, g.dbStep || 5).filter((x) => !miss.has(x)); return r.length ? r : null; }
     return null;
   }
   if (e.eq === 'barbell' || e.eq === 'e-z curl bar') {
@@ -158,6 +158,17 @@ export function roundTo(opts: number[] | null, w: number, dir: 'near' | 'down' |
   if (dir === 'down') { const c = opts.filter((x) => x <= w + 1e-9); return c.length ? c[c.length - 1] : opts[0]; }
   if (dir === 'up') { const c = opts.find((x) => x >= w - 1e-9); return c ?? opts[opts.length - 1]; }
   return opts.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a));
+}
+// Plates to put on each side of the bar for a total weight (lb), largest first.
+export function platesPerSide(total: number | null | undefined, e: Ex | undefined, g: Gym): { per: number[]; bar: number; exact: boolean } | null {
+  if (!e || !total || (e.eq !== 'barbell' && e.eq !== 'e-z curl bar')) return null;
+  const bar = e.eq === 'e-z curl bar' ? 25 : g.barLb || 45;
+  let side = (total - bar) / 2;
+  if (side < -1e-9) return null;
+  const plates = (g.plates.length ? g.plates : [45, 25, 10, 5, 2.5]).slice().sort((a, b) => b - a);
+  const per: number[] = [];
+  for (const p of plates) while (side >= p - 1e-9 && per.length < 20) { per.push(p); side = +(side - p).toFixed(3); }
+  return { per, bar, exact: side < 0.01 };
 }
 export function nextUp(opts: number[] | null, w: number) {
   if (!opts) return w + 5;

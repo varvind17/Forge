@@ -9,16 +9,17 @@ A phone-first web app (PWA) that installs to your iPhone home screen, works offl
 - **Home**: Train / Cardio / Diet rings, morning weigh-in, strain alert with a yoga swap, and an "Up next" queue you can stack, plus a time picker (20–90 min).
 - **Train**:
   - Five programs: Adaptive Full Body, StrongLifts 5×5, Push/Pull/Legs, Upper/Lower (PHUL) and 5/3/1 Boring But Big.
-  - Gym presets with editable equipment and loadable weights (dumbbell range, plates, kettlebells).
+  - Gym presets with editable equipment and loadable weights: dumbbell range and step (2.5 / 5 / 10 lb) with any missing pairs crossed off, plates, kettlebells, and photos of your machines.
   - Monthly focus muscles and levels (Novice → Intermediate → Advanced).
   - Workout logger:
-    - rest countdown with beeps, plus a workout count-up timer
+    - rest countdown (±15 s, skip) with soft ticks in the last 5 s, a chime and a spoken "Go, set 3", plus a workout count-up timer
+    - plates to load on each side of the bar for barbell lifts
     - %1RM on each set, PR badges, how-tos, history
     - swap to a similar exercise
     - add exercises by typing or speaking ("add 3 sets of face pulls")
-- **Exercise library**: 955 exercises with written how-tos, plus any you add yourself.
-- **Cardio**: an aerobic base plan (Zone 2 minutes that grow about 10% a week, plus a weekly 4×4 interval session), a guided timer and manual logging.
-- **Yoga & mobility**: 7 guided flows with a timer and beeps, a recovery suggestion when strain is high, and monthly mobility and balance tests.
+- **Exercise library**: 955 exercises with written how-tos and start/end photos for most, plus any you add yourself. Any exercise, stretch or machine can take your own picture: Find image (Google Images), then paste or choose the screenshot.
+- **Cardio**: pick a plan: Aerobic base (Zone 2 + weekly 4×4), Couch to 5K, 5K → 10K, 10K → Half, Half → Marathon, Increase VO₂ max or Fat loss. Guided sessions call out each run/walk/interval segment; a week repeats if a session was too much or after a 9-day gap. Runs count toward leg strain, and marathon peak weeks trim a leg set on lift days.
+- **Yoga & mobility**: guided flows with 30–45 s holds (optional second round of long stretches), spoken pose names, +15 s, a recovery suggestion when strain is high, and monthly mobility and balance tests.
 - **Eat**:
   - Macro rings and calories.
   - Several ways to log food: built-in foods (filtered to your diet type), your own foods, packaged-food search and barcode scan (Open Food Facts), and Claude estimates from a text description or a photo.
@@ -87,4 +88,6 @@ The code lives in `src/`:
   - Maintenance starts from Mifflin-St Jeor (if height, age and sex are set) or 15 kcal/lb.
   - It then adapts from 14+ days of logs and your weight trend.
   - Cut and bulk rates are set as a percentage of body weight per week.
-- **Timers**: phones pause web apps in the background, so keep Forge open during rest to hear the beep.
+- **Timers & sound**: sounds use the iPhone's ambient audio session, so they play over music without pausing it, but stay silent while the silent switch is on. Voice cues use the phone's installed voices; Enhanced/Premium voices (Settings → Accessibility → Spoken Content → Voices) sound far more natural. Phones pause web apps in the background, so keep Forge on screen during timers; the screen stays awake while a timer runs.
+- **Run plans** are time-based (minutes and effort, no GPS): Couch to 5K follows the NHS run/walk structure; the 10K, half and marathon plans keep ~80% of time easy with one quality session and a long run (capped at 3 h); VO₂ max uses Norwegian 4×4 intervals.
+- **Pictures you add** are shrunk to a small JPEG, stored on the device and synced as separate files in the Dropbox app folder's `/images`.

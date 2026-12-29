@@ -1,7 +1,9 @@
 import { getDB, today, uid, Workout, ExLog, SetLog, Gym, list } from './store';
+import { runPeakWeek } from './runplans';
 import { exByName, exById, available, loadOptions, roundTo, nextUp, isCompound, Ex, FOCUS_GROUPS, activeGym, allExercises } from './exercises';
 import { exHistory, doneWorkouts, currentLevel, maxDifficulty, strain, bestE1rm, weightFor, daysBetween } from './analytics';
 import { estimateFor, habitsFor, patternOf } from './similar';
+const RUN_LEGS = ['quadriceps', 'hamstrings', 'glutes', 'calves'];
 
 // Candidate exercises for each movement slot, best first. Names match the exercise library.
 export const SLOTS: Record<string, { label: string; c: string[] }> = {
@@ -282,6 +284,7 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
   const day = dayKey ? p.days.find((d) => d.key === dayKey) || nextDay(p).day : nextDay(p).day;
   const focusMuscles = st.focus.flatMap((f) => FOCUS_GROUPS[f] || []);
   const strainNow = strain(Date.now(), lvl, focusMuscles);
+  const peakRun = runPeakWeek();
   const used: string[] = [];
   const items: Plan['items'] = [];
   const { week, cycle } = cycleInfo531();
@@ -297,6 +300,7 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
       const hb = habitsFor(ex.id) || (est && !est.sameExercise ? habitsFor(est.from.id) : null);
       if (hb && hb.days <= 120) sets = Math.min(sl.sets + 1, Math.max(Math.max(2, sl.sets - 1), hb.sets));
     }
+    if (peakRun && p.id !== '531' && p.id !== 'sl5' && ex.p.some((m) => RUN_LEGS.includes(m)) && sets > 2) { sets -= 1; note = 'Marathon peak week: one leg set fewer'; }
     if (p.id === 'afb') {
       if (ex.p.some((m) => focusMuscles.includes(m))) { sets += 1; note = 'Focus muscle: +1 set'; }
       const hi = Math.max(...ex.p.map((m) => strainNow[m] || 0));

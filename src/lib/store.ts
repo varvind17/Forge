@@ -11,7 +11,12 @@ export type Workout = Rec & {
   date: string; startedAt: number; endedAt?: number; status: 'active' | 'done';
   programId: string; dayKey: string; title: string; gymId: string; minutes: number; ex: ExLog[]; cycleWeek?: number;
 };
-export type Cardio = Rec & { date: string; kind: 'z2' | 'intervals' | 'other'; mode: string; minutes: number; avgHr?: number; note?: string };
+// plan/pw/pd: which run-plan session this was (plan id, week index, day index). feel: how it went, for the plan's progression.
+export type Feel = 'easy' | 'ok' | 'hard';
+export type Cardio = Rec & { date: string; kind: 'z2' | 'intervals' | 'other'; mode: string; minutes: number; avgHr?: number; note?: string; plan?: string; pw?: number; pd?: number; feel?: Feel; dist?: number; title?: string };
+// A picture you attached to an exercise, stretch or piece of equipment. The image itself lives on the device
+// (IndexedDB) and in Dropbox under /images/<file>; this record syncs which file goes with which key.
+export type ImageRec = Rec & { key: string; file: string };
 export type YogaSession = Rec & { date: string; flowId: string; name: string; minutes: number };
 export type FoodLog = Rec & { date: string; meal: string; name: string; qty: number; serving: string; kcal: number; p: number; c: number; f: number; fib: number; src?: string };
 export type Food = Rec & { name: string; serving: string; kcal: number; p: number; c: number; f: number; fib: number; tags: string[] };
@@ -20,7 +25,7 @@ export type Weight = Rec & { date: string; lb: number };
 export type HealthDay = Rec & { date: string; metric: string; value: number };
 export type MobTest = Rec & { date: string; test: string; left?: number; right?: number; value?: number };
 export type CustomEx = Rec & { n: string; p: string[]; s: string[]; eq: string; c: string; i: string; m: string; needs?: string[] };
-export type Gym = Rec & { name: string; equipment: string[]; custom: string[]; dbFrom: number; dbTo: number; dbStep: number; plates: number[]; kbs: number[]; barLb: number };
+export type Gym = Rec & { name: string; equipment: string[]; custom: string[]; dbFrom: number; dbTo: number; dbStep: number; dbMissing?: number[]; plates: number[]; kbs: number[]; barLb: number };
 
 export type Settings = {
   u: number;
@@ -31,8 +36,12 @@ export type Settings = {
   defaultLength: number; focus: string[]; focusMonth: string; activeGymId: string;
   slotPrefs: Record<string, string>;
   rest: { compound: number; isolation: number }; autoRest: boolean; beep3: boolean; beepEnd: boolean; vibrate: boolean; keepAwake: boolean;
+  // Sound: vol 0–1; beep3 = soft ticks in the last 5 s of every timer; voice = spoken cues (voiceName '' = best installed voice).
+  vol: number; voice: boolean; voiceName: string;
+  // Yoga: hold length per pose ('auto' = the flow's time, capped at 45 s) and an optional second round of long stretches.
+  yogaHold: 'auto' | 30 | 45; yogaRepeat: boolean;
   diet: { type: 'all' | 'pesc' | 'veg' | 'lacto' | 'vegan'; avoid: string[]; goal: 'cut' | 'maintain' | 'bulk'; rate: number; gkg: number; fiber: number; fatPct: number; maintenance: number | null; adaptive: boolean };
-  cardio: { startMinutes: number; dailyTarget: number; maxHr: number | null; planStart: string; capMinutes: number };
+  cardio: { startMinutes: number; dailyTarget: number; maxHr: number | null; planStart: string; capMinutes: number; plan: string };
   yogaSuggest: boolean; strainThreshold: number;
   // Days where you picked the session yourself (otherwise lift and cardio alternate). Date → kind.
   dayPlan: Record<string, 'lift' | 'cardio' | 'rest'>;
@@ -53,9 +62,10 @@ export type DB = {
   gyms: Record<string, Gym>;
   tests: Record<string, MobTest>;
   health: Record<string, HealthDay>;
+  images: Record<string, ImageRec>;
 };
 export type Coll = Exclude<keyof DB, 'settings'>;
-export const COLLS: Coll[] = ['weights', 'workouts', 'cardio', 'yoga', 'foodLogs', 'foods', 'customEx', 'gyms', 'tests', 'health'];
+export const COLLS: Coll[] = ['weights', 'workouts', 'cardio', 'yoga', 'foodLogs', 'foods', 'customEx', 'gyms', 'tests', 'health', 'images'];
 
 export const today = (d = new Date()) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
@@ -86,8 +96,9 @@ export function defaultSettings(): Settings {
     programId: 'afb', experience: 'intermediate', autoLevel: true, warmups: true,
     defaultLength: 45, focus: [], focusMonth: '', activeGymId: 'g_apartment', slotPrefs: {},
     rest: { compound: 120, isolation: 75 }, autoRest: true, beep3: true, beepEnd: true, vibrate: true, keepAwake: true,
+    vol: 0.8, voice: true, voiceName: '', yogaHold: 'auto', yogaRepeat: false,
     diet: { type: 'veg', avoid: [], goal: 'maintain', rate: 0.5, gkg: 1.0, fiber: 30, fatPct: 0.3, maintenance: null, adaptive: true },
-    cardio: { startMinutes: 90, dailyTarget: 30, maxHr: null, planStart: d, capMinutes: 180 },
+    cardio: { startMinutes: 90, dailyTarget: 30, maxHr: null, planStart: d, capMinutes: 180, plan: 'base' },
     yogaSuggest: true, strainThreshold: 70, dayPlan: {},
     ai: { model: 'claude-sonnet-5-6', voice: true, swaps: true, food: true, tuning: true, coach: false },
     tm531: {}, startDate: d,
@@ -95,7 +106,7 @@ export function defaultSettings(): Settings {
 }
 
 function emptyDB(): DB {
-  return { settings: defaultSettings(), weights: {}, workouts: {}, cardio: {}, yoga: {}, foodLogs: {}, foods: {}, customEx: {}, gyms: defaultGyms(), tests: {}, health: {} };
+  return { settings: defaultSettings(), weights: {}, workouts: {}, cardio: {}, yoga: {}, foodLogs: {}, foods: {}, customEx: {}, gyms: defaultGyms(), tests: {}, health: {}, images: {} };
 }
 
 const KEY = 'forge.db.v1';

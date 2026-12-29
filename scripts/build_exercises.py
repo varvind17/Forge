@@ -7,7 +7,8 @@ for e in src:
     out.append({
         'id': e['id'], 'n': e['name'], 'lv': LV.get(e['level'], 0), 'm': (e.get('mechanic') or '')[:1],
         'eq': e.get('equipment') or 'body only', 'p': e['primaryMuscles'], 's': e['secondaryMuscles'],
-        'c': e['category'], 'f': e.get('force') or '', 'i': ' '.join(e['instructions'])
+        'c': e['category'], 'f': e.get('force') or '', 'i': ' '.join(e['instructions']),
+        **({'img': len(e['images'])} if e.get('images') else {})
     })
 X = lambda id, n, lv, m, eq, p, s, c, i: {'id': id, 'n': n, 'lv': lv, 'm': m, 'eq': eq, 'p': p, 's': s, 'c': c, 'f': '', 'i': i}
 extra = [

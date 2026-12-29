@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB, put, uid, today, list } from '../lib/store';
-import { FLOWS, flowSeconds, TESTS } from '../data/yoga';
+import { useDB, put, uid, today, list, getDB } from '../lib/store';
+import { FLOWS, flowSeconds, flowSteps, TESTS, PREP } from '../data/yoga';
 import { exById, muscleLabel } from '../lib/exercises';
 import { yogaSuggestion } from '../lib/daily';
 import { I, Icon, Back, Sheet, fmtMin, toast, C, fmtDate, ListRow } from '../components/ui';
-import { beep, keepAwake, unlockAudio } from '../lib/sound';
+import { keepAwake, unlockAudio, countdownCue, chime, goTone, doneTone, say, spokenTime } from '../lib/sound';
+import { BigPicture, ImageSheet } from '../components/thumb';
+import { exKey, builtinUrls, userImage } from '../lib/images';
 
 export default function Yoga() {
   const nav = useNav();
@@ -66,71 +68,90 @@ export default function Yoga() {
 
 export function YogaPlayer({ flowId }: { flowId: string }) {
   const nav = useNav();
+  const db = useDB();
   const flow = FLOWS.find((f) => f.id === flowId) || FLOWS[0];
-  const steps = useMemo(() => flow.items.flatMap(([id, sec, sides]) => (sides ? [1, 2].map((k) => ({ id, sec, side: k === 1 ? 'Left side' : 'Right side' })) : [{ id, sec, side: '' }])), [flow]);
-  const [i, setI] = useState(0);
-  const [left, setLeft] = useState(steps[0].sec);
+  const steps = useMemo(() => flowSteps(flow), [flow, db.settings.yogaHold, db.settings.yogaRepeat]);
+  const [t, setT] = useState({ i: 0, left: steps[0].sec, prep: PREP });
   const [running, setRunning] = useState(false);
-  const [prep, setPrep] = useState(0);
-  const startedAt = useRef<number | null>(null);
-  const activeSec = useRef(0);
   const [finished, setFinished] = useState(false);
+  const [pic, setPic] = useState(false);
+  const started = useRef(false);
+  const activeSec = useRef(0);
+  const cur = useRef(t); cur.current = t;
 
+  // "Next: pigeon, left side. 45 seconds." / "Switch sides." / "Last one: …"
+  const announce = (k: number) => {
+    const s = steps[k], prev = steps[k - 1], e = exById(s.id);
+    if (prev && prev.id === s.id && prev.round === s.round && s.side) { say('Switch sides.'); return; }
+    const lead = k === 0 ? '' : k === steps.length - 1 ? 'Last one: ' : 'Next: ';
+    say(`${lead}${e?.n || 'next pose'}${s.side ? ', ' + s.side.toLowerCase() : ''}${s.rounds > 1 && s.round === 2 ? ', second round' : ''}. ${spokenTime(s.sec)}.`);
+  };
   useEffect(() => { keepAwake(true); return () => { keepAwake(false); }; }, []);
   useEffect(() => {
     if (!running || finished) return;
-    const t = setInterval(() => {
+    const h = setInterval(() => {
       activeSec.current += 1;
-      if (prep > 0) { setPrep((p) => { if (p - 1 === 0) beep(880, 0.2); return p - 1; }); return; }
-      setLeft((x) => {
-        if (x - 1 <= 3 && x - 1 > 0) beep(660, 0.1);
-        if (x - 1 <= 0) {
-          if (i + 1 >= steps.length) { beep(990, 0.4); setFinished(true); setRunning(false); return 0; }
-          beep(990, 0.25); setI(i + 1); setPrep(5); return steps[i + 1].sec;
-        }
-        return x - 1;
-      });
+      const s = cur.current;
+      if (s.prep > 0) { const p = s.prep - 1; if (p === 0) goTone(); setT({ ...s, prep: p }); return; }
+      const left = s.left - 1;
+      if (left > 0) { countdownCue(left); setT({ ...s, left }); return; }
+      if (s.i + 1 >= steps.length) { doneTone(); say('All done. Nice work.'); setT({ ...s, left: 0 }); setFinished(true); setRunning(false); return; }
+      if (getDB().settings.beepEnd) chime();
+      const n = s.i + 1;
+      setT({ i: n, left: steps[n].sec, prep: PREP });
+      setTimeout(() => announce(n), 650);
     }, 1000);
-    return () => clearInterval(t);
-  }, [running, i, prep, finished]);
+    return () => clearInterval(h);
+  }, [running, finished, steps]);
 
-  const step = steps[i]; const ex = exById(step.id); const nextStep = steps[i + 1]; const nextEx = nextStep ? exById(nextStep.id) : null;
+  const step = steps[t.i]; const ex = exById(step.id); const nextStep = steps[t.i + 1]; const nextEx = nextStep ? exById(nextStep.id) : null;
   const total = flowSeconds(flow);
   const log = () => {
     const minutes = Math.max(1, Math.round(activeSec.current / 60)) || Math.round(total / 60);
     put('yoga', { id: uid('y'), u: 0, date: today(), flowId: flow.id, name: flow.name, minutes });
     toast(`Logged ${minutes} min · +40 XP`); nav.back();
   };
-  const goto = (k: number) => { if (k < 0 || k >= steps.length) return; setI(k); setLeft(steps[k].sec); setPrep(0); };
+  const goto = (k: number) => { if (k < 0 || k >= steps.length) return; setT({ i: k, left: steps[k].sec, prep: running ? PREP : 0 }); if (running) announce(k); };
+  const toggle = () => {
+    unlockAudio();
+    if (!started.current) { started.current = true; announce(t.i); }
+    setRunning(!running);
+  };
   const circ = 2 * Math.PI * 110;
+  const frac = t.prep ? 1 : Math.min(1, t.left / Math.max(step.sec, t.left));
   return (
     <div className="screen notab">
-      <div className="between"><Back onClick={nav.back} label="Yoga" /><span className="small muted">{i + 1} / {steps.length}</span></div>
+      <div className="between"><Back onClick={nav.back} label="Yoga" /><span className="small muted">{t.i + 1} / {steps.length} · ~{Math.round(total / 60)} min</span></div>
       <div className="label" style={{ color: '#C9B8FF' }}>{flow.name}</div>
       {finished ? (
         <div className="col" style={{ alignItems: 'center', textAlign: 'center', marginTop: 40 }}>
           <div className="display" style={{ fontSize: 28, fontWeight: 600 }}>Nice work</div>
-          <div className="sub">{Math.round(activeSec.current / 60)} minutes</div>
+          <div className="sub">{Math.max(1, Math.round(activeSec.current / 60))} minutes</div>
           <button type="button" className="btn violet lg" onClick={log}>Save session</button>
         </div>
       ) : <>
-        <div style={{ position: 'relative', width: 240, height: 240, margin: '8px auto 0' }}>
-          <svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="#2A2340" strokeWidth="12" />
-            <circle cx="120" cy="120" r="110" fill="none" stroke={C.violet} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${circ * (prep ? 1 : left / step.sec)} ${circ}`} transform="rotate(-90 120 120)" /></svg>
+        <div style={{ position: 'relative', width: 220, height: 220, margin: '4px auto 0' }}>
+          <svg width="220" height="220" viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="#2A2340" strokeWidth="12" />
+            <circle cx="120" cy="120" r="110" fill="none" stroke={t.prep ? '#5A4E80' : C.violet} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${circ * frac} ${circ}`} transform="rotate(-90 120 120)" /></svg>
           <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }} role="timer" aria-label="Pose timer">
-            <div className="display num" style={{ fontSize: 52, fontWeight: 600 }}>{prep ? prep : fmtMin(left)}</div>
-            <div className="small muted">{prep ? 'Get into position' : step.side || 'Hold'}</div>
+            <div className="display num" style={{ fontSize: 52, fontWeight: 600 }}>{t.prep && started.current ? t.prep : fmtMin(t.left)}</div>
+            <div className="small muted">{!started.current ? 'Tap Start' : t.prep ? 'Get into position' : step.side || 'Hold'}</div>
           </div>
         </div>
-        <div style={{ textAlign: 'center' }}><div className="display" style={{ fontSize: 26, fontWeight: 600 }}>{ex?.n}</div>{step.side && <div className="small" style={{ color: '#C9B8FF' }}>{step.side}</div>}</div>
+        <div style={{ textAlign: 'center' }}><div className="display" style={{ fontSize: 26, fontWeight: 600 }}>{ex?.n}</div>
+          <div className="small" style={{ color: '#C9B8FF' }}>{[step.side, step.rounds > 1 ? `round ${step.round} of 2` : '', `${step.sec} s hold`].filter(Boolean).join(' · ')}</div></div>
+        {ex && <BigPicture k={exKey(ex.id)} builtins={builtinUrls(ex.id)} height={170} onEdit={() => setPic(true)} />}
         <p className="note" style={{ margin: 0, textAlign: 'center' }}>{ex?.i}</p>
-        <div className="row" style={{ justifyContent: 'center', gap: 12 }}>
-          <button type="button" className="btn" onClick={() => goto(i - 1)} disabled={i === 0}>‹ Back</button>
-          <button type="button" className="btn violet" style={{ minWidth: 120 }} onClick={() => { unlockAudio(); if (!startedAt.current) startedAt.current = Date.now(); setRunning(!running); }}>{running ? 'Pause' : startedAt.current ? 'Resume' : 'Start'}</button>
-          <button type="button" className="btn" onClick={() => (i + 1 < steps.length ? goto(i + 1) : setFinished(true))}>Skip ›</button>
+        <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
+          <button type="button" className="btn" onClick={() => goto(t.i - 1)} disabled={t.i === 0}>‹ Back</button>
+          <button type="button" className="btn violet" style={{ minWidth: 110 }} onClick={toggle}>{running ? 'Pause' : started.current ? 'Resume' : 'Start'}</button>
+          <button type="button" className="btn" aria-label="Add 15 seconds" disabled={!!t.prep} onClick={() => setT({ ...t, left: t.left + 15 })}>+15</button>
+          <button type="button" className="btn" onClick={() => (t.i + 1 < steps.length ? goto(t.i + 1) : setFinished(true))}>Skip ›</button>
         </div>
         {nextEx && <div className="card between"><span className="small muted">Next</span><span className="small b">{nextEx.n}{nextStep.side ? ` · ${nextStep.side.split(' ')[0]}` : ''}</span></div>}
+        {ex && <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={() => setPic(true)}><I d={Icon.camera} size={14} />{userImage(exKey(ex.id)) || builtinUrls(ex.id).length ? 'Change picture' : 'Add a picture of this pose'}</button>}
         <button type="button" className="btn" onClick={() => setFinished(true)}>End &amp; save</button>
+        {ex && <ImageSheet open={pic} onClose={() => setPic(false)} k={exKey(ex.id)} name={ex.n} kind="stretch" builtins={builtinUrls(ex.id)} />}
       </>}
     </div>
   );

@@ -4,6 +4,7 @@ import { doneWorkouts, e1rm, dateAdd, weekStart, weightSeries, setsByMuscle, wee
 import { exById, MUSCLES, FOCUS_GROUPS } from './exercises';
 import { dayTotals, logsFor, targets, Totals } from './nutrition';
 import { cardioPlan } from './daily';
+import { weekPlannedMinutes, planState } from './runplans';
 import { healthSeries, MetricId } from './health';
 import { getDB } from './store';
 
@@ -92,8 +93,9 @@ export function cardioWeeks(days: number) {
     const end = dateAdd(wk, 6);
     const c = all.filter((x) => x.date >= wk && x.date <= end);
     const m = (k: string) => c.filter((x) => x.kind === k).reduce((a, x) => a + x.minutes, 0);
-    const plan = cardioPlan(end > today() ? today() : end);
-    return { week: wk, label: shortDate(wk), z2: m('z2'), intervals: m('intervals'), other: m('other'), sessions: c.length, target: plan.z2Target,
+    const asOf = end > today() ? today() : end;
+    const plan = cardioPlan(asOf);
+    return { week: wk, label: shortDate(wk), z2: m('z2'), intervals: m('intervals'), other: m('other'), sessions: c.length, target: weekPlannedMinutes(asOf) ?? plan.z2Target,
       apple: ex.filter((h) => h.date >= wk && h.date <= end).reduce((a, h) => a + h.value, 0), appleDays: ex.filter((h) => h.date >= wk && h.date <= end).length };
   });
 }
@@ -129,4 +131,13 @@ export function weightPoints(days: number) {
   const from = dateAdd(today(), -days);
   const s = weightSeries().filter((p) => p.date >= from);
   return { daily: s.map((p) => ({ x: p.date, y: p.lb })), trend: s.map((p) => ({ x: p.date, y: p.trend })) };
+}
+
+// This week's cardio target: the run plan's key sessions, or the base plan's Zone 2 minutes.
+export function cardioTarget() {
+  const ps = planState();
+  if (!ps) { const p = cardioPlan(today()); return { label: 'Zone 2 plan', target: p.z2Target, sub: `Zone 2 ${p.z2Done} of ${p.z2Target} min planned` }; }
+  const key = ps.sessions.filter((s) => !s.opt).length;
+  const done = Array.from(ps.done).filter((i) => !ps.sessions[i]?.opt).length;
+  return { label: `${ps.plan.short} plan`, target: weekPlannedMinutes() || 0, sub: `${ps.plan.name}: ${done} of ${key} sessions this week` };
 }

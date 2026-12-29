@@ -6,7 +6,9 @@ import { DIET_TYPES, targets, currentWeightLb, lbToKg } from '../lib/nutrition';
 import { EQUIPMENT_GROUPS } from '../lib/exercises';
 import { connectDropbox, dropboxConnected, disconnectDropbox, syncNow, onSync, syncState } from '../lib/dropbox';
 import { testKey, exercisesForEquipment, hasKey } from '../lib/claude';
-import { beep, unlockAudio } from '../lib/sound';
+import { chime, tick, say, unlockAudio, englishVoices, bestVoice, voiceQuality } from '../lib/sound';
+import { Thumb, ImageSheet } from '../components/thumb';
+import { eqKey } from '../lib/images';
 import { Back, Toggle, Seg, Stepper, ListRow, I, Icon, toast, C, fmtMin, Chips, ConfirmButton, PreviewNote } from '../components/ui';
 
 const Row = ({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) => (
@@ -103,13 +105,26 @@ export default function Settings() {
           {t('autoRest', 'Start rest timer after each set')}
           <Row title="Rest · compound lifts" sub="Squat, press, row, deadlift"><Stepper value={st.rest.compound} step={15} min={30} max={600} fmt={fmtMin} onChange={(v) => set({ rest: { ...st.rest, compound: v } })} label="rest" /></Row>
           <Row title="Rest · isolation"><Stepper value={st.rest.isolation} step={15} min={15} max={300} fmt={fmtMin} onChange={(v) => set({ rest: { ...st.rest, isolation: v } })} label="rest" /></Row>
-          {t('beep3', 'Countdown beeps (last 3 s)')}
-          {t('beepEnd', 'Beep when rest ends')}
+          {t('beep3', 'Countdown ticks', 'Soft ticks in the last 5 seconds of every timer: rest, yoga holds, cardio intervals')}
+          {t('beepEnd', 'Chime when time is up')}
+          {t('voice', 'Voice cues', 'Says what\'s next: the next pose, "walk 90 seconds", "go, set 3"')}
+          {st.voice && <VoicePicker />}
+          <div className="listrow" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+            <div className="between"><span>Volume</span><span className="small muted num">{Math.round((st.vol ?? 0.8) * 100)}%</span></div>
+            <input type="range" min={0} max={1} step={0.05} value={st.vol ?? 0.8} aria-label="Sound volume" onChange={(e) => set({ vol: +e.target.value })} onPointerUp={() => { unlockAudio(); chime(); }} style={{ width: '100%', accentColor: C.lime }} />
+          </div>
           {t('vibrate', 'Vibrate', 'Where the phone supports it')}
-          {t('keepAwake', 'Keep screen awake during workouts')}
-          <Row title="Test the beep"><button type="button" className="btn sm" onClick={() => { unlockAudio(); beep(990, 0.35, 0.3); }}>Play</button></Row>
+          {t('keepAwake', 'Keep screen awake during timers', 'Workouts, yoga flows and cardio sessions')}
+          <Row title="Test sounds"><button type="button" className="btn sm" onClick={() => { unlockAudio(); [5, 4, 3, 2, 1].forEach((n, k) => setTimeout(() => tick(n), k * 1000)); setTimeout(() => { chime(); if (st.voice) setTimeout(() => say('Go. Set 2'), 700); }, 5000); }}>Play</button></Row>
         </div>
-        <div className="xs muted" style={{ lineHeight: 1.45 }}>Phones pause web apps in the background, so keep this app open during rest for the beep. Turn off silent mode if you hear nothing.</div>
+        <div className="xs muted" style={{ lineHeight: 1.45 }}>Sounds play over your music without pausing it. Keep the ringer on (silent switch off): iPhone mutes app sounds that mix with music when it's on. Phones pause web apps in the background, so keep Forge open on screen during timers.</div>
+      </section>
+
+      <section className="col"><span className="label">Yoga</span>
+        <div className="card tight">
+          <div className="listrow" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}><span>Hold each pose</span><Seg value={String(st.yogaHold || 'auto')} options={[['auto', '30–45 s'], ['30', '30 s'], ['45', '45 s']]} onChange={(v) => set({ yogaHold: v === 'auto' ? 'auto' : +v })} /></div>
+          {t('yogaRepeat', 'Second round of long stretches', 'Poses like pigeon and 90/90 come back once more, for about 60–90 s total')}
+        </div>
       </section>
 
       <section className="col"><span className="label">Nutrition</span>
@@ -283,11 +298,17 @@ export function GymEditor({ id }: { id: string | null }) {
       <section className="card col">
         <span className="b">Weights available</span>
         <div className="small muted">Dumbbells</div>
-        <div className="grid3">
-          {([['From', 'dbFrom', [0, 2.5, 5, 10]], ['To', 'dbTo', [0, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 110, 120, 150]], ['Every', 'dbStep', [2.5, 5, 10]]] as [string, keyof Gym, number[]][]).map(([l, k, opts]) => (
-            <label key={k} className="col" style={{ gap: 4 }}><span className="xs muted">{l}</span><select className="input" value={g[k] as number} onChange={(e) => setG({ ...g, [k]: +e.target.value })}>{opts.map((o) => <option key={o} value={o}>{o === 0 && k === 'dbTo' ? 'none' : `${o} lb`}</option>)}</select></label>
-          ))}
-        </div>
+        <div className="between"><span className="small">Lightest</span><Stepper value={g.dbFrom || g.dbStep} step={g.dbStep || 5} min={g.dbStep || 2.5} max={Math.max(g.dbStep || 5, (g.dbTo || 50) - (g.dbStep || 5))} fmt={(v) => `${v} lb`} label="lightest dumbbell" onChange={(v) => setG({ ...g, dbFrom: v })} /></div>
+        <div className="between"><span className="small">Heaviest</span><Stepper value={g.dbTo} step={g.dbStep || 5} min={0} max={200} fmt={(v) => (v ? `${v} lb` : 'none')} label="heaviest dumbbell" onChange={(v) => setG({ ...g, dbTo: v, dbFrom: v && g.dbFrom >= v ? Math.max(g.dbStep, v - g.dbStep) : g.dbFrom })} /></div>
+        <div className="between"><span className="small">Goes up by</span><Seg value={g.dbStep || 5} options={[[2.5, '2.5'], [5, '5'], [10, '10 lb']]} onChange={(v) => setG({ ...g, dbStep: v, dbFrom: Math.max(v, Math.round((g.dbFrom || v) / v) * v), dbTo: g.dbTo ? Math.round(g.dbTo / v) * v : 0, dbMissing: [] })} /></div>
+        {g.dbTo > 0 && (() => {
+          const all: number[] = []; for (let x = g.dbFrom || g.dbStep; x <= g.dbTo + 1e-9; x += g.dbStep || 5) all.push(+x.toFixed(2));
+          const miss = new Set(g.dbMissing || []);
+          return <>
+            <div className="chips">{all.map((x) => <button key={x} type="button" aria-pressed={!miss.has(x)} className={'chip' + (miss.has(x) ? '' : ' lime')} style={{ height: 32, padding: '0 10px', textDecoration: miss.has(x) ? 'line-through' : undefined }} onClick={() => setG({ ...g, dbMissing: miss.has(x) ? (g.dbMissing || []).filter((y) => y !== x) : [...(g.dbMissing || []), x] })}>{x}</button>)}</div>
+            <div className="xs muted">{all.length - miss.size} pairs. Tap a weight your gym is missing to cross it off.</div>
+          </>;
+        })()}
         <div className="small muted">Plates (pairs, for barbell &amp; plate-loaded machines)</div>
         <div className="chips">{plates.map((p) => <button key={p} type="button" className={'chip' + (g.plates.includes(p) ? ' lime' : '')} onClick={() => setG({ ...g, plates: g.plates.includes(p) ? g.plates.filter((x) => x !== p) : [...g.plates, p].sort((a, b) => b - a) })}>{p} lb</button>)}</div>
         <div className="row"><span className="small muted grow">Barbell weight</span><Seg value={g.barLb} options={[[45, '45 lb'], [35, '35 lb'], [33, '15 kg'], [20, '20 lb']]} onChange={(v) => setG({ ...g, barLb: v })} /></div>
@@ -305,6 +326,7 @@ export function GymEditor({ id }: { id: string | null }) {
           <div className="chips">{shown.map((n) => { const on = sel.includes(n); return <button key={n} type="button" aria-pressed={on} className={'chip' + (on ? ' lime' : '')} onClick={() => toggle(n, custom)}>{on ? '✓ ' : ''}{n}</button>; })}</div>
         </section>;
       })}
+      <EquipmentPictures items={sel} />
       <section className="card col" style={{ borderStyle: 'dashed' }}>
         <span className="b">Something not listed?</span>
         <div className="row"><input className="input" placeholder="e.g. Viking press handle" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addCustom()} /><button type="button" className="btn white" onClick={addCustom}>Add</button></div>
@@ -313,6 +335,44 @@ export function GymEditor({ id }: { id: string | null }) {
       </section>
       <button type="button" className="btn primary lg" onClick={save}>Save preset</button>
       {cur && list('gyms').length > 1 && <button type="button" className="btn danger" onClick={() => { remove('gyms', g.id); if (db.settings.activeGymId === g.id) setSettings({ activeGymId: list('gyms').find((x) => x.id !== g.id)!.id }); nav.back(); }}>Delete preset</button>}
+    </div>
+  );
+}
+
+// Pictures of the machines in a preset, so you can tell which one the app means.
+const NO_PIC = new Set(['Yoga mat', 'Loop bands', 'Mini bands', 'Foam roller']);
+function EquipmentPictures({ items }: { items: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [pic, setPic] = useState<string | null>(null);
+  const shown = items.filter((n) => !NO_PIC.has(n));
+  if (!shown.length) return null;
+  return (
+    <section className="card col">
+      <button type="button" className="between" aria-expanded={open} onClick={() => setOpen(!open)} style={{ background: 'none', border: 0, padding: 0, textAlign: 'left' }}>
+        <div><div className="b">Equipment pictures</div><div className="xs muted">Add a photo of each machine at your gym</div></div><span className="chev">{open ? '–' : '+'}</span>
+      </button>
+      {open && <div className="col" style={{ gap: 0 }}>{shown.map((n) => (
+        <button key={n} type="button" className="listrow" onClick={() => setPic(n)}><Thumb k={eqKey(n)} kind="equipment" size={44} /><span className="grow">{n}</span><span className="chev">›</span></button>
+      ))}</div>}
+      {pic && <ImageSheet open onClose={() => setPic(null)} k={eqKey(pic)} name={pic} kind="equipment" />}
+    </section>
+  );
+}
+
+function VoicePicker() {
+  const db = useDB();
+  const [vs, setVs] = useState(englishVoices());
+  useEffect(() => { const f = () => setVs(englishVoices()); try { speechSynthesis.addEventListener('voiceschanged', f); } catch {} const t = setTimeout(f, 500); return () => { clearTimeout(t); try { speechSynthesis.removeEventListener('voiceschanged', f); } catch {} }; }, []);
+  const cur = bestVoice();
+  const q = voiceQuality(cur);
+  if (!vs.length) return <div className="listrow xs muted">No voices found on this device.</div>;
+  return (
+    <div className="listrow" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+      <div className="row"><select className="input" aria-label="Voice" value={db.settings.voiceName} onChange={(e) => setSettings({ voiceName: e.target.value })}>
+        <option value="">Best available{cur ? ` (${cur.name})` : ''}</option>
+        {vs.slice().sort((a, b) => a.name.localeCompare(b.name)).map((v) => <option key={v.name + v.lang} value={v.name}>{v.name} · {v.lang}</option>)}
+      </select><button type="button" className="btn sm" onClick={() => { unlockAudio(); say('Next: pigeon pose, left side.', true); }}>Hear</button></div>
+      {q !== 'natural' && <div className="xs" style={{ color: C.amber, lineHeight: 1.45 }}>For a more natural voice, download one on your iPhone: Settings → Accessibility → Spoken Content → Voices → English, then pick an Enhanced or Premium voice (Ava, Zoe or Evan). Forge picks it up next time it opens.</div>}
     </div>
   );
 }

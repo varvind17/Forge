@@ -1,6 +1,7 @@
 import { importHealth, hashText, ImportSummary } from './health';
 // Dropbox sync: PKCE sign-in (no secret), then one JSON file in the app's Dropbox folder.
 // Each device downloads, merges record by record (newest wins), and uploads the merged copy.
+import { syncImages } from './images';
 import { getSecrets, setSecrets, getDB, mergeDB, replaceDB, exportJSON, today } from './store';
 
 const FILE = '/forge-data.json';
@@ -59,7 +60,15 @@ async function download(path: string) {
   if (!res.ok) throw new Error('Dropbox download failed (' + res.status + ')');
   return res.text();
 }
-async function upload(path: string, body: string) {
+async function downloadBlob(path: string) {
+  const res = await fetch('https://content.dropboxapi.com/2/files/download', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + (await token()), 'Dropbox-API-Arg': JSON.stringify({ path }) },
+  });
+  if (res.status === 409) return null;
+  if (!res.ok) throw new Error('Dropbox download failed (' + res.status + ')');
+  return res.blob();
+}
+async function upload(path: string, body: string | Blob) {
   const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': JSON.stringify({ path, mode: 'overwrite', mute: true }) },
@@ -94,6 +103,7 @@ export function syncNow(): Promise<void> {
       setSecrets({ lastSync: Date.now() });
       set({ busy: false, at: Date.now() });
       await pullHealth();
+      await syncImages({ up: (p, b) => upload(p, b), down: downloadBlob });
     } catch (e: any) {
       set({ busy: false, error: e.message || String(e), at: state.at });
     } finally { syncing = null; }

@@ -67,6 +67,8 @@ export function setsByMuscle(fromDate: string, toDate = today()) {
   }
   return out;
 }
+const RUN_MODES = /run|treadmill|jog/i;
+const RUN_CREDIT: [string, number][] = [['quadriceps', 1], ['calves', 1], ['hamstrings', 0.5], ['glutes', 0.5]];
 export function strain(now = Date.now(), level = 7, focus: string[] = []) {
   const load: Record<string, number> = {};
   const since = now - 8 * dayMs;
@@ -81,6 +83,17 @@ export function strain(now = Date.now(), level = 7, focus: string[] = []) {
         load[c.m] = (load[c.m] || 0) + c.v * Math.pow(0.5, ageH / half);
       }
     }
+  }
+  // Runs load the legs too: about one set's worth for the quads and calves per 10 easy minutes
+  // (half that for hamstrings and glutes), 1.5× for interval sessions. Bike, rower and walks aren't counted.
+  for (const c of list('cardio')) {
+    if (!RUN_MODES.test(c.mode || '') && !c.plan) continue;
+    if (c.plan && /walk|bike|row|swim|elliptical/i.test(c.mode || '')) continue;
+    const t = Math.min(c.u || Date.parse(c.date + 'T12:00:00'), Date.parse(c.date + 'T23:59:00'));
+    if (t < since) continue;
+    const sets = (c.minutes / 10) * (c.kind === 'intervals' ? 1.5 : 1);
+    const ageH = Math.max(0, (now - t) / 3600000);
+    for (const [m, v] of RUN_CREDIT) load[m] = (load[m] || 0) + sets * v * Math.pow(0.5, ageH / 72);
   }
   const out: Record<string, number> = {};
   for (const m of MUSCLES) out[m.id] = Math.min(100, Math.round(((load[m.id] || 0) / (weeklyTarget(m.id, level, focus) * 0.6)) * 100));
