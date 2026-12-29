@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB, put, today, list } from '../lib/store';
+import { useDB, put, today, list, setSettings } from '../lib/store';
 import { ActivityRings, I, Icon, wDisp, wIn, unitW, toast, C } from '../components/ui';
-import { rings, cardioPlan, yogaSuggestion } from '../lib/daily';
-import { currentLevel, weightSeries, trendRate, phaseOf } from '../lib/analytics';
+import { rings, cardioPlan, yogaSuggestion, dayKind, tomorrowKind, dailyMobility, liftOn, cardioMinutes, yogaMinutes, DayKind, MOBILITY_MIN } from '../lib/daily';
+import { currentLevel, weightSeries, trendRate, phaseOf, daysBetween } from '../lib/analytics';
 import { planWorkout, workoutFromPlan, activeWorkout, programById } from '../lib/programs';
 import { muscleLabel } from '../lib/exercises';
 import { flowSeconds } from '../data/yoga';
@@ -54,6 +54,18 @@ export default function Home() {
   const active = activeWorkout();
   const cp = cardioPlan(d);
   const ys = yogaSuggestion();
+  const dk = dayKind(d);
+  const kind = dk.kind;
+  const mob = dailyMobility(d);
+  const tmr = tomorrowKind(d);
+  const lifted = liftOn(d);
+  const cMin = cardioMinutes(d);
+  const pickDay = (k: DayKind) => setSettings((x) => {
+    const p: Record<string, DayKind> = {};
+    for (const [dd, v] of Object.entries(x.dayPlan || {})) if (daysBetween(dd, d) <= 60) p[dd] = v; // keep two months
+    if (k === dk.auto && !lifted && cMin < 15) delete p[d]; else p[d] = k;
+    return { dayPlan: p };
+  });
   const tot = dayTotals(d), tg = targets();
   const monthClosed = (() => { let n = 0; const pre = d.slice(0, 7); for (let i = 1; i <= 31; i++) { const dd = `${pre}-${String(i).padStart(2, '0')}`; if (dd > d) break; if (rings(dd).closed) n++; } return n; })();
   const h = new Date().getHours();
@@ -105,12 +117,12 @@ export default function Home() {
       </div>
 
       <button type="button" className="card row" style={{ gap: 16, textAlign: 'left' }} onClick={() => nav.go('rings')}>
-        <ActivityRings size={96} train={r.train} cardio={r.cardio} diet={r.diet} label={`Today: train ${Math.round(r.train * 100)}%, cardio ${Math.round(r.cardio * 100)}%, diet ${Math.round(r.diet * 100)}%`} />
+        <ActivityRings size={96} session={r.session} mobility={r.mobility} diet={r.diet} cardioDay={kind === 'cardio'} label={`Today: session ${Math.round(r.session * 100)}%, mobility ${Math.round(r.mobility * 100)}%, diet ${Math.round(r.diet * 100)}%`} />
         <div className="grow col" style={{ gap: 7 }}>
-          <Leg c={C.lime} n="Train" v={r.train >= 1 ? 'Done' : '0 / 1'} />
-          <Leg c={C.orange} n="Cardio" v={`${Math.round(r.cardio * st.cardio.dailyTarget)} / ${st.cardio.dailyTarget} min`} />
+          <Leg c={kind === 'cardio' ? C.orange : C.lime} n={kind === 'lift' ? 'Lift' : kind === 'cardio' ? 'Cardio' : 'Rest day'} v={kind === 'rest' ? '✓' : kind === 'cardio' ? `${cMin} / ${st.cardio.dailyTarget} min` : r.session >= 1 ? 'Done' : '0 / 1'} />
+          <Leg c={C.violet} n="Mobility" v={`${Math.min(yogaMinutes(d), 99)} / ${MOBILITY_MIN} min`} />
           <Leg c={C.blue} n="Diet" v={`${Math.round(r.diet * 100)}%`} />
-          <span className="xs muted">This month: {monthClosed} day{monthClosed === 1 ? '' : 's'} all closed ›</span>
+          <span className="xs muted">This month: {monthClosed} day{monthClosed === 1 ? '' : 's'} closed ›</span>
         </div>
       </button>
 
@@ -148,35 +160,69 @@ export default function Home() {
         </div>
       )}
 
-      <div className="between"><h2 style={{ fontSize: 17 }}>Up next</h2><span className="xs muted">Do one or stack a few</span></div>
-      <div className="row" role="group" aria-label="Time available" style={{ gap: 6 }}>
-        <span className="small muted">Time</span>
-        {[20, 30, 45, 60, 90].map((m) => <button key={m} type="button" aria-pressed={mins === m} className={'chip' + (mins === m ? ' on' : '')} style={{ minWidth: 44 }} onClick={() => setMins(m)}>{m}m</button>)}
+      <div className="between">
+        <h2 style={{ fontSize: 17 }}>Today</h2>
+        <div className="seg" role="group" aria-label="Today's session" style={{ width: 'auto' }}>
+          {(['lift', 'cardio', 'rest'] as DayKind[]).map((k) => <button key={k} type="button" aria-pressed={kind === k} className={kind === k ? 'on' : ''} style={{ padding: '0 12px' }} onClick={() => pickDay(k)}>{{ lift: 'Lift', cardio: 'Cardio', rest: 'Rest' }[k]}</button>)}
+        </div>
       </div>
 
-      {!active && (
+      {kind === 'lift' && !active && (lifted ? (
+        <div className="card between" style={{ padding: 16 }}>
+          <div><div className="label" style={{ color: C.lime }}>Lift day</div><div className="b" style={{ marginTop: 2 }}>Done ✓ · {list('workouts').filter((w) => w.status === 'done' && w.date === d).map((w) => w.title).join(', ')}</div></div>
+          <button type="button" className="btn sm" onClick={start}>Another</button>
+        </div>
+      ) : <>
+        <div className="row" role="group" aria-label="Time available" style={{ gap: 6 }}>
+          <span className="small muted">Time</span>
+          {[20, 30, 45, 60, 90].map((m) => <button key={m} type="button" aria-pressed={mins === m} className={'chip' + (mins === m ? ' on' : '')} style={{ minWidth: 44 }} onClick={() => setMins(m)}>{m}m</button>)}
+        </div>
         <div className="card col" style={{ gap: 12, padding: 16 }}>
           <div>
-            <div className="label" style={{ color: C.lime }}>Next · {programById(plan.programId).name}</div>
+            <div className="label" style={{ color: C.lime }}>Lift day · {programById(plan.programId).name}</div>
             <div className="display" style={{ fontSize: 22, fontWeight: 600, marginTop: 2 }}>{plan.title}</div>
-            <div className="small muted" style={{ marginTop: 2 }}>~{plan.minutes} min · {plan.items.length} exercises · {muscles}</div>
+            <div className="small muted" style={{ marginTop: 2 }}>~{plan.minutes} min with warm-ups · {plan.items.length} exercises · {muscles}</div>
           </div>
           <div className="row">
             <button type="button" className="btn primary grow" onClick={start}><I d={Icon.play} size={14} fill="#0B0C0E" />Start</button>
             <button type="button" className="btn" onClick={() => nav.go('train', { mins })}>Adjust</button>
           </div>
         </div>
+      </>)}
+
+      {kind === 'cardio' && (
+        <button type="button" className="card col" style={{ gap: 6, padding: 16, textAlign: 'left', borderColor: '#5A3A28', background: '#1E1611' }} onClick={() => nav.go('cardio')}>
+          <div className="label" style={{ color: C.orange }}>Cardio day</div>
+          {cMin >= st.cardio.dailyTarget ? <div className="b">Done ✓ · {cMin} min</div> : <>
+            <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{cp.nextKind === 'intervals' ? 'Intervals · 4 × 4 min' : `Zone 2 · ${Math.max(cp.nextMinutes, st.cardio.dailyTarget)} min`}</div>
+            <div className="small muted">{cp.nextKind === 'intervals' ? 'About 38 min with warm-up and cool-down' : cp.z2Hr ? `Easy, HR ${cp.z2Hr[0]}–${cp.z2Hr[1]}` : 'Easy, conversational pace'} · this week {cp.z2Done} / {cp.z2Target} min Zone 2</div>
+            <span className="btn orange" style={{ marginTop: 6 }}><I d={Icon.play} size={14} fill="#0B0C0E" />Start cardio</span>
+          </>}
+        </button>
       )}
 
-      <button type="button" className="card row" style={{ textAlign: 'left', padding: '12px 14px' }} onClick={() => nav.go('cardio')}>
-        <span style={{ width: 8, height: 8, borderRadius: 4, background: C.orange }} />
-        <span className="grow">{cp.nextKind === 'intervals' ? 'Intervals · 4 × 4 min' : 'Zone 2 cardio'}</span>
-        <span className="small muted">{cp.nextKind === 'intervals' ? '~32 min' : cp.nextMinutes ? `${cp.nextMinutes} min` : 'Week done ✓'}</span>
-      </button>
-      <button type="button" className="card row" style={{ textAlign: 'left', padding: '12px 14px' }} onClick={() => nav.go('yoga')}>
-        <span style={{ width: 8, height: 8, borderRadius: 4, background: C.violet }} />
-        <span className="grow">{(ys.flow || { name: 'Hips' }).name} flow</span><span className="small muted">Yoga</span>
-      </button>
+      {kind === 'rest' && (
+        <div className="card col" style={{ gap: 4, padding: 16 }}>
+          <div className="label">Rest day</div>
+          <div className="small muted" style={{ lineHeight: 1.4 }}>An easy walk and the mobility session below are plenty. The lift / cardio rhythm picks up where it left off.</div>
+        </div>
+      )}
+
+      <div className="card pill-violet col" style={{ gap: 10 }}>
+        <div className="between">
+          <div className="label" style={{ color: '#C9B8FF' }}>Mobility · {mob.slot === 'AM' ? 'morning' : 'evening'} · optional</div>
+          {mob.doneToday && <span className="xs b" style={{ color: C.violet }}>Done ✓ {mob.done} min</span>}
+        </div>
+        <button type="button" className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'inherit' }} onClick={() => nav.go('yogaPlayer', { flowId: mob.flow.id })}>
+          <span style={{ width: 36, height: 36, borderRadius: 12, background: '#2A2340', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><I d={Icon.yoga} color="#C9B8FF" /></span>
+          <div className="grow"><div className="b">{mob.flow.name} · {Math.round(flowSeconds(mob.flow) / 60)} min</div>
+            <div className="xs" style={{ color: '#B7B0CF' }}>{mob.balanceRecently ? 'Mobility today; balance work was yesterday' : 'Balance & proprioception: every other day'}</div></div>
+          <span className="btn violet sm">Start</span>
+        </button>
+        <div className="chips">{mob.alt.map((f) => <button key={f.id} type="button" className="chip" style={{ borderColor: '#4A4168' }} onClick={() => nav.go('yogaPlayer', { flowId: f.id })}>{f.name} · {Math.round(flowSeconds(f) / 60)}m</button>)}</div>
+      </div>
+
+      <div className="xs muted" style={{ textAlign: 'center' }}>Tomorrow: {tmr === 'lift' ? `Lift${kind === 'lift' ? '' : ` · ${plan.title}`}` : `Cardio · ${cp.nextKind === 'intervals' ? 'intervals' : 'Zone 2'}`}</div>
 
       <button type="button" className="card col" style={{ textAlign: 'left', gap: 8 }} onClick={() => nav.go('eat')}>
         <div className="between"><span className="small muted">Protein</span><span className="b num small">{Math.round(tot.p)} / {tg.p} g</span></div>

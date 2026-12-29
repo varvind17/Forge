@@ -1,3 +1,4 @@
+import { effortOf } from '../lib/programs';
 import React from 'react';
 import { useNav } from '../nav';
 import { useDB, remove } from '../lib/store';
@@ -36,7 +37,7 @@ export function WorkoutView({ id }: { id: string }) {
         const ex = exById(e.exId);
         return <section key={i} className="card col" style={{ gap: 6 }}>
           <div className="b">{ex?.n}</div>
-          {e.sets.map((s, j) => <div key={j} className="between small"><span className="muted">{s.warm ? 'Warm-up' : `Set ${j + 1}`}</span><span className="num">{wDisp(s.w)} × {s.r}{(s.r || 0) <= 12 && s.w ? <span className="muted"> · e1RM {wDisp(e1rm(s.w, s.r), false)}</span> : null}</span></div>)}
+          {e.sets.map((s, j) => <div key={j} className="between small"><span className="muted">{s.warm ? 'Warm-up' : `Set ${e.sets.slice(0, j + 1).filter((x) => !x.warm).length}`}{!s.warm && effortOf(s.rir) ? ` · ${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[effortOf(s.rir)!]}` : ''}</span><span className="num">{wDisp(s.w)} × {s.r}{(s.r || 0) <= 12 && s.w ? <span className="muted"> · e1RM {wDisp(e1rm(s.w, s.r), false)}</span> : null}</span></div>)}
         </section>;
       })}
       <div className="row"><button type="button" className="btn" onClick={() => nav.go('workout', { id: w.id })}>Edit sets</button>

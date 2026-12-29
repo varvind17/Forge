@@ -97,3 +97,12 @@ select.input { background: var(--card2); }
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.5s; } }
+.setrow.warm input { color: var(--muted); }
+.effort-ask { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: -2px 0 2px; border-radius: 12px; background: var(--card2); }
+.effort-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.effort-btn { height: 46px; border-radius: 12px; border: 1px solid var(--line2); background: transparent; color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11px; }
+.effort-btn b { font-size: 15px; }
+.effort-btn.easy b { color: #7FD6A8; } .effort-btn.medium b { color: #C6F36B; } .effort-btn.hard b { color: #FF8A4C; }
+.effort-btn.on { border-color: var(--text); }
+.effort-tag { font-size: 10px; font-weight: 700; border: 0; border-radius: 6px; padding: 2px 5px; }
+.effort-tag.easy { background: #1C3027; color: #7FD6A8; } .effort-tag.medium { background: #2C3519; color: #C6F36B; } .effort-tag.hard { background: #3A2418; color: #FF8A4C; }

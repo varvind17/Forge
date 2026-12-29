@@ -8,23 +8,72 @@ import { FLOWS } from '../data/yoga';
 export function cardioMinutes(date: string) {
   return list('cardio').filter((c) => c.date === date).reduce((a, c) => a + c.minutes, 0);
 }
-export function trainDone(date: string) {
-  const w = list('workouts').some((w) => w.status === 'done' && w.date === date);
-  const y = list('yoga').filter((y) => y.date === date).reduce((a, y) => a + y.minutes, 0) >= 15;
-  return w || y;
+export function yogaMinutes(date: string) {
+  return list('yoga').filter((y) => y.date === date).reduce((a, y) => a + y.minutes, 0);
 }
+export const liftOn = (date: string) => list('workouts').some((w) => w.status === 'done' && w.date === date);
+// Cardio that counts as the day's session: 15+ min, not counting walks brought in from Apple Health or GRAVL.
+const mainCardio = (c: { kind: string; mode: string; minutes: number }) => c.minutes >= 15 && !(c.kind === 'other' && /walk/i.test(c.mode));
+export const cardioOn = (date: string) => list('cardio').some((c) => c.date === date && mainCardio(c));
+
+// ---------- weekly rhythm: lift and cardio alternate day by day ----------
+// The day after a lift is a cardio day and the day after cardio is a lift day; missing a day doesn't
+// skip anything, the next session is just the other kind. You can pick a different session (or rest) for any day.
+export type DayKind = 'lift' | 'cardio' | 'rest';
+function autoKind(date: string): 'lift' | 'cardio' {
+  let lastLift = '', lastCardio = '';
+  for (const w of list('workouts')) if (w.status === 'done' && w.date < date && w.date > lastLift) lastLift = w.date;
+  for (const c of list('cardio')) if (c.date < date && mainCardio(c) && c.date > lastCardio) lastCardio = c.date;
+  if (!lastLift && !lastCardio) return 'lift';
+  return lastLift >= lastCardio ? 'cardio' : 'lift';
+}
+export function dayKind(date = today()): { kind: DayKind; picked: boolean; auto: 'lift' | 'cardio' } {
+  const auto = autoKind(date);
+  const p = (getDB().settings.dayPlan || {})[date];
+  if (p) return { kind: p, picked: true, auto };
+  if (liftOn(date)) return { kind: 'lift', picked: false, auto };
+  if (cardioOn(date)) return { kind: 'cardio', picked: false, auto };
+  return { kind: auto, picked: false, auto };
+}
+// What tomorrow looks like if today's session gets done as planned.
+export function tomorrowKind(date = today()): 'lift' | 'cardio' {
+  const k = dayKind(date).kind;
+  return k === 'rest' ? dayKind(date).auto : k === 'lift' ? 'cardio' : 'lift';
+}
+
+// ---------- rings ----------
+// Session: today's lift, or cardio toward the cardio-day target (either one counts, as does 15+ min of
+// yoga on a recovery day; a rest day you picked counts as done). Mobility: 5 min of yoga or balance,
+// optional, so it isn't needed to close the day. Diet: macro rings.
+export const MOBILITY_MIN = 5;
 export function rings(date = today()) {
   const st = getDB().settings;
-  const train = trainDone(date) ? 1 : 0;
-  const cardio = Math.min(1, cardioMinutes(date) / st.cardio.dailyTarget);
+  const rest = (st.dayPlan || {})[date] === 'rest';
+  const yoga = yogaMinutes(date);
+  const session = rest || liftOn(date) || yoga >= 15 ? 1 : Math.min(1, cardioMinutes(date) / st.cardio.dailyTarget);
+  const mobility = Math.min(1, yoga / MOBILITY_MIN);
   const diet = dietRing(dayTotals(date));
-  return { train, cardio, diet, closed: train >= 1 && cardio >= 1 && diet >= 1 };
+  return { session, mobility, diet, rest, closed: session >= 1 && diet >= 1 };
 }
 export function streak() {
   let n = 0, d = today();
   if (!rings(d).closed) d = dateAdd(d, -1);
   while (rings(d).closed && n < 400) { n++; d = dateAdd(d, -1); }
   return n;
+}
+
+// ---------- daily mobility (5–10 min, morning or evening, optional) ----------
+// Alternates balance/proprioception work with mobility so each gets done every other day.
+const BALANCE = ['balance', 'prop_mix'];
+export function dailyMobility(date = today(), hour = new Date().getHours()) {
+  const done = yogaMinutes(date);
+  const slot: 'AM' | 'PM' = hour < 14 ? 'AM' : 'PM';
+  const balanceRecently = list('yoga').some((y) => BALANCE.includes(y.flowId) && y.date <= date && daysBetween(y.date, date) <= 1);
+  const lifted = liftOn(date);
+  const id = slot === 'AM' ? (balanceRecently ? 'morning' : 'balance') : balanceRecently ? (lifted ? 'cooldown' : 'evening') : 'prop_mix';
+  const flow = FLOWS.find((f) => f.id === id) || FLOWS[0];
+  const alt = FLOWS.filter((f) => f.id !== flow.id && f.short);
+  return { flow, alt, slot, done, doneToday: done >= MOBILITY_MIN, balanceRecently };
 }
 
 // ---------- cardio plan ----------

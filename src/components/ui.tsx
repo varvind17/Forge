@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getDB } from '../lib/store';
 
-export const C = { lime: '#C6F36B', limeT: '#2C3519', orange: '#FF8A4C', orangeT: '#3A2418', blue: '#79A6FF', blueT: '#1C2840', amber: '#F2C14E', amberT: '#33290F', pink: '#FF8FB1', pinkT: '#3A1E29', green: '#7FD6A8', greenT: '#1C3027', violet: '#B9A2FF', red: '#FF8A80' };
+export const C = { lime: '#C6F36B', limeT: '#2C3519', orange: '#FF8A4C', orangeT: '#3A2418', blue: '#79A6FF', blueT: '#1C2840', amber: '#F2C14E', amberT: '#33290F', pink: '#FF8FB1', pinkT: '#3A1E29', green: '#7FD6A8', greenT: '#1C3027', violet: '#B9A2FF', violetT: '#2A2340', red: '#FF8A80' };
 
 export function Rings({ size, rings, label }: { size: number; rings: { r: number; w: number; color: string; track: string; v: number }[]; label?: string }) {
   const c = size / 2;
@@ -19,12 +19,13 @@ export function Rings({ size, rings, label }: { size: number; rings: { r: number
     </svg>
   );
 }
-export function ActivityRings({ size, train, cardio, diet, label }: { size: number; train: number; cardio: number; diet: number; label?: string }) {
+// Session (lime on lift days, orange on cardio days), Mobility (violet, optional) and Diet (blue).
+export function ActivityRings({ size, session, mobility, diet, cardioDay, label }: { size: number; session: number; mobility: number; diet: number; cardioDay?: boolean; label?: string }) {
   const w = size * 0.1, gap = w * 1.25;
   const r1 = size / 2 - w / 2 - 1;
   return <Rings size={size} label={label} rings={[
-    { r: r1, w, color: C.lime, track: C.limeT, v: train },
-    { r: r1 - gap, w, color: C.orange, track: C.orangeT, v: cardio },
+    { r: r1, w, color: cardioDay ? C.orange : C.lime, track: cardioDay ? C.orangeT : C.limeT, v: session },
+    { r: r1 - gap, w, color: C.violet, track: C.violetT, v: mobility },
     { r: r1 - gap * 2, w, color: C.blue, track: C.blueT, v: diet },
   ]} />;
 }

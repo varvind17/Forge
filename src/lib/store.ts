@@ -5,7 +5,8 @@ import { useSyncExternalStore } from 'react';
 export type Rec = { id: string; u: number; del?: boolean };
 
 export type SetLog = { tw: number | null; tr: number; w: number | null; r: number | null; done: boolean; t?: number; warm?: boolean; rir?: number };
-export type ExLog = { key: string; exId: string; sets: SetLog[]; rest: number; repLo: number; repHi: number; note?: string; added?: boolean };
+// rir: reps in reserve. Forge's effort rating stores Easy (3+) as 3, Medium (1–2) as 1.5 and Hard (0) as 0.
+export type ExLog = { key: string; exId: string; sets: SetLog[]; rest: number; repLo: number; repHi: number; note?: string; added?: boolean; adj?: string };
 export type Workout = Rec & {
   date: string; startedAt: number; endedAt?: number; status: 'active' | 'done';
   programId: string; dayKey: string; title: string; gymId: string; minutes: number; ex: ExLog[]; cycleWeek?: number;
@@ -33,6 +34,8 @@ export type Settings = {
   diet: { type: 'all' | 'pesc' | 'veg' | 'lacto' | 'vegan'; avoid: string[]; goal: 'cut' | 'maintain' | 'bulk'; rate: number; gkg: number; fiber: number; fatPct: number; maintenance: number | null; adaptive: boolean };
   cardio: { startMinutes: number; dailyTarget: number; maxHr: number | null; planStart: string; capMinutes: number };
   yogaSuggest: boolean; strainThreshold: number;
+  // Days where you picked the session yourself (otherwise lift and cardio alternate). Date → kind.
+  dayPlan: Record<string, 'lift' | 'cardio' | 'rest'>;
   ai: { model: string; voice: boolean; swaps: boolean; food: boolean; tuning: boolean; coach: boolean };
   tm531: Record<string, number>;
   startDate: string;
@@ -85,7 +88,7 @@ export function defaultSettings(): Settings {
     rest: { compound: 120, isolation: 75 }, autoRest: true, beep3: true, beepEnd: true, vibrate: true, keepAwake: true,
     diet: { type: 'veg', avoid: [], goal: 'maintain', rate: 0.5, gkg: 1.0, fiber: 30, fatPct: 0.3, maintenance: null, adaptive: true },
     cardio: { startMinutes: 90, dailyTarget: 30, maxHr: null, planStart: d, capMinutes: 180 },
-    yogaSuggest: true, strainThreshold: 70,
+    yogaSuggest: true, strainThreshold: 70, dayPlan: {},
     ai: { model: 'claude-sonnet-5-6', voice: true, swaps: true, food: true, tuning: true, coach: false },
     tm531: {}, startDate: d,
   };

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { useDB, put, remove, setSettings, Workout, ExLog, SetLog, getDB } from '../lib/store';
 import { exById, searchExercises, activeGym, muscleLabel, isCompound, Ex, loadOptions, roundTo } from '../lib/exercises';
-import { bestE1rm, e1rm, prFor, exHistory, currentLevel } from '../lib/analytics';
-import { similarExercises, suggestLoad } from '../lib/programs';
+import { bestE1rm, e1rm, prFor, exHistory } from '../lib/analytics';
+import { similarExercises, suggestLoad, adjustAfterSet, warmupSets, EFFORT_RIR, effortOf, Effort } from '../lib/programs';
 import { startingShape } from '../lib/similar';
 import { I, Icon, Sheet, wDisp, wIn, unitW, fmtMin, toast, C, fmtDate, ConfirmButton } from '../components/ui';
 import { startRest, stopRest, adjustRest, getRest, onRest, keepAwake, unlockAudio } from '../lib/sound';
@@ -22,8 +22,8 @@ export default function WorkoutScreen({ id }: { id: string }) {
   const [cmd, setCmd] = useState('');
   const [cmdMsg, setCmdMsg] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [rateKey, setRateKey] = useState<string | null>(null);
   const g = activeGym();
-  const lvl = currentLevel().level;
 
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); const off = onRest(() => tick((x) => x + 1)); keepAwake(true); return () => { clearInterval(t); off(); }; }, []);
   if (!w) return <div className="screen"><div className="empty">Workout not found.</div><button className="btn" onClick={() => nav.tab('train')}>Back</button></div>;
@@ -51,7 +51,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
   const toggleDone = (i: number, j: number) => {
     unlockAudio();
     const ex = w.ex[i]; const s = ex.sets[j];
-    if (s.done) { commit(i, j, { done: false }); return; }
+    if (s.done) { commit(i, j, { done: false, rir: undefined }); return; }
     const wd = drafts[dk(i, j, 'w')], rd = drafts[dk(i, j, 'r')];
     const prevW = ex.sets.slice(0, j).reverse().find((x) => x.done && !x.warm)?.w ?? null;
     const fillW = (wd === undefined || wd === '') && s.w === null ? (s.tw ?? prevW) : undefined;
@@ -66,18 +66,34 @@ export default function WorkoutScreen({ id }: { id: string }) {
       startRest(ns.warm ? 60 : ex.rest, nxt);
     }
   };
-  const addSet = (i: number) => { const ex = w.ex[i]; const last = ex.sets[ex.sets.length - 1]; setEx(i, { ...ex, sets: [...ex.sets, { tw: last?.w ?? last?.tw ?? null, tr: last?.r ?? last?.tr ?? ex.repLo, w: null, r: null, done: false }] }); };
+  // Effort rating after a working set: store reps in reserve and re-aim the sets still to do.
+  const rate = (i: number, j: number, eff: Effort) => {
+    const ex = w.ex[i]; const s = ex.sets[j];
+    const a = adjustAfterSet(exById(ex.exId), { w: s.w, r: s.r }, eff, ex.repLo, ex.repHi, g);
+    const later = ex.sets.some((y, k) => k > j && !y.done && !y.warm);
+    const sets = ex.sets.map((y, k) => (k === j ? { ...y, rir: EFFORT_RIR[eff] } : a && k > j && !y.done && !y.warm ? { ...y, tw: a.w ?? y.tw, tr: a.r } : y));
+    setDrafts((d) => { const x = { ...d }; ex.sets.forEach((y, k) => { if (k > j && !y.done && !y.warm) { delete x[dk(i, k, 'w')]; delete x[dk(i, k, 'r')]; } }); return x; });
+    const label = { easy: 'felt easy', medium: 'right on target', hard: 'felt hard' }[eff];
+    const changed = a && (a.w !== s.w || a.r !== s.r);
+    const adj = !later || !a ? undefined : eff === 'medium' ? `Set ${ex.sets.slice(0, j + 1).filter((x) => !x.warm).length} ${label}: keep ${a.w ? `${wDisp(a.w)} × ` : ''}${a.r}` : `Set ${ex.sets.slice(0, j + 1).filter((x) => !x.warm).length} ${label} → next ${a.w ? `${wDisp(a.w)} × ` : ''}${a.r}${changed ? '' : ' (no change)'}`;
+    setEx(i, { ...ex, sets, adj });
+    setRateKey(null);
+  };
+  const addSet = (i: number) => { const ex = w.ex[i]; const last = [...ex.sets].reverse().find((x) => !x.warm); setEx(i, { ...ex, sets: [...ex.sets, { tw: last?.w ?? last?.tw ?? null, tr: last?.r ?? last?.tr ?? ex.repLo, w: null, r: null, done: false }] }); };
   const removeSet = (i: number) => { const ex = w.ex[i]; if (ex.sets.length > 1) setEx(i, { ...ex, sets: ex.sets.slice(0, -1) }); };
   const removeEx = (i: number) => save({ ex: w.ex.filter((_, j) => j !== i) });
   const newExLog = (e: Ex, sets = 3, lo = 8, hi = 12): ExLog => {
     const sug = suggestLoad(e, lo, hi, 'double', g);
     return { key: 'added', exId: e.id, rest: isCompound(e) ? getDB().settings.rest.compound : getDB().settings.rest.isolation, repLo: lo, repHi: hi, added: true, note: sug.note,
-      sets: Array.from({ length: sets }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })) };
+      sets: [...(getDB().settings.warmups ? warmupSets(e, sug.w, sug.r, false, g) : []), ...Array.from({ length: sets }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false }))] };
   };
   const swapTo = (i: number, e: Ex) => {
     const old = w.ex[i];
     const sug = suggestLoad(e, old.repLo, old.repHi, 'double', g);
-    setEx(i, { ...old, exId: e.id, note: sug.note, sets: old.sets.map((s) => (s.done ? s : { ...s, tw: sug.w, tr: sug.r, w: null, r: null })) });
+    const doneSets = old.sets.filter((s) => s.done);
+    const todo = old.sets.filter((s) => !s.done && !s.warm).map((s) => ({ ...s, tw: sug.w, tr: sug.r, w: null, r: null, rir: undefined }));
+    const warm = getDB().settings.warmups && !doneSets.some((s) => !s.warm) ? warmupSets(e, sug.w, sug.r, i === 0, g) : [];
+    setEx(i, { ...old, exId: e.id, note: sug.note, adj: undefined, sets: [...doneSets.filter((s) => !s.warm || doneSets.some((x) => !x.warm)), ...warm, ...todo] });
     if (old.key !== 'added') setSettings((st) => ({ slotPrefs: { ...st.slotPrefs, [old.key]: e.id } }));
     setSwapIdx(null);
   };
@@ -193,7 +209,8 @@ export default function WorkoutScreen({ id }: { id: string }) {
             </div>
             {howOpen[i] && <p className="note" style={{ margin: 0, padding: '10px 12px', borderRadius: 12, background: 'var(--card2)' }}>{e?.i}</p>}
             {ex.note && <div className="xs" style={{ color: C.lime }}>{ex.note}</div>}
-            <div className="xs muted">Target {ex.sets.filter((s) => !s.warm).length} × {ex.repLo === ex.repHi ? ex.repLo : `${ex.repLo}–${ex.repHi}`} · stop with {lvl >= 10 ? '0–2' : lvl >= 5 ? '1–2' : '2–3'} reps left · rest {fmtMin(ex.rest)}</div>
+            <div className="xs muted">{ex.sets.some((s) => s.warm) ? `${ex.sets.filter((s) => s.warm).length} warm-up${ex.sets.filter((s) => s.warm).length > 1 ? 's' : ''} + ` : ''}{ex.sets.filter((s) => !s.warm).length} × {ex.repLo === ex.repHi ? ex.repLo : `${ex.repLo}–${ex.repHi}`} · stop with 1–2 reps left · rest {fmtMin(ex.rest)}</div>
+            {ex.adj && <div className="xs" style={{ color: C.lime }}>{ex.adj}</div>}
             {(best > 0 || nowBest > 0) && (
               <div className="row small" style={{ gap: 8, padding: '8px 12px', borderRadius: 12, background: nowBest > best && best > 0 ? '#2A2414' : 'var(--card2)', color: nowBest > best && best > 0 ? '#F6DC93' : '#C9CDD4' }}>
                 <I d={Icon.trophy} size={16} color={nowBest > best && best > 0 ? C.amber : '#9BA1AB'} />
@@ -207,18 +224,38 @@ export default function WorkoutScreen({ id }: { id: string }) {
               const wv = s.w ?? (s.done ? null : s.tw);
               const pct = ref && wv && (s.r ?? s.tr) <= 12 ? Math.round((wv / ref) * 100) + '%' : '—';
               const pr = s.done && !s.warm ? prFor(ex.exId, s, w.startedAt) : null;
+              const eff = s.warm ? null : effortOf(s.rir);
+              const lastDone = ex.sets.reduce((a, y, k) => (y.done && !y.warm ? k : a), -1);
+              const rk = `${i}-${j}`;
+              const askEffort = !done && s.done && !s.warm && (rateKey === rk || (s.rir === undefined && j === lastDone && rateKey === null));
+              const setNo = ex.sets.slice(0, j + 1).filter((x) => !x.warm).length;
               return (
-                <div key={j} className={'setgrid setrow' + (isNext ? ' active' : '')}>
+                <React.Fragment key={j}>
+                <div className={'setgrid setrow' + (isNext ? ' active' : '') + (s.warm ? ' warm' : '')}>
                   <span className="b" style={{ color: isNext ? C.lime : s.done ? 'var(--text)' : 'var(--dim)' }}>{s.warm ? 'W' : ex.sets.slice(0, j + 1).filter((x) => !x.warm).length}</span>
                   <input className="input num" inputMode="decimal" aria-label={`Set ${j + 1} weight`} placeholder={s.tw !== null ? wDisp(s.tw, false) : (ex.sets.slice(0, j).reverse().find((x) => x.done && !x.warm)?.w != null ? wDisp(ex.sets.slice(0, j).reverse().find((x) => x.done && !x.warm)!.w, false) : '—')} value={draft(i, j, 'w', s)}
                     onChange={(ev) => setDrafts((d) => ({ ...d, [dk(i, j, 'w')]: ev.target.value }))} onBlur={() => drafts[dk(i, j, 'w')] !== undefined && commit(i, j)} />
                   <input className="input num" inputMode="numeric" aria-label={`Set ${j + 1} reps`} placeholder={String(s.tr)} value={draft(i, j, 'r', s)}
                     onChange={(ev) => setDrafts((d) => ({ ...d, [dk(i, j, 'r')]: ev.target.value }))} onBlur={() => drafts[dk(i, j, 'r')] !== undefined && commit(i, j)} />
-                  <span className="small num row" style={{ gap: 4, color: '#C9CDD4' }}>{pct}{pr && <span className="pr">{pr === 'e1rm' ? '1RM PR' : 'REP PR'}</span>}</span>
+                  <span className="small num row" style={{ gap: 4, color: '#C9CDD4', flexWrap: 'wrap' }}>{s.warm ? <span className="xs muted">warm-up</span> : pct}{pr && <span className="pr">{pr === 'e1rm' ? '1RM PR' : 'REP PR'}</span>}
+                    {eff && <button type="button" className={'effort-tag ' + eff} disabled={done} aria-label={`Set ${setNo} rated ${eff}. Change rating`} onClick={() => setRateKey(rk)}>{{ easy: 'Easy', medium: 'Med', hard: 'Hard' }[eff]}</button>}</span>
                   <button type="button" aria-label={(s.done ? 'Undo set ' : 'Complete set ') + (j + 1)} className={'check' + (s.done ? ' done' : isNext ? ' next' : '')} onClick={() => toggleDone(i, j)}>
                     {(s.done || isNext) && <I d={Icon.check} size={18} color={s.done ? '#0B0C0E' : C.lime} w={3} />}
                   </button>
                 </div>
+                {askEffort && (
+                  <div className="effort-ask" role="group" aria-label={`Set ${setNo}: how many more reps could you have done?`}>
+                    <div className="xs muted">Set {setNo}: how many more reps could you have done?</div>
+                    <div className="effort-btns">
+                      {(['easy', 'medium', 'hard'] as Effort[]).map((k) => (
+                        <button key={k} type="button" className={'effort-btn ' + k + (eff === k ? ' on' : '')} onClick={() => rate(i, j, k)}>
+                          <b>{{ easy: '3+', medium: '1–2', hard: '0' }[k]}</b><span>{{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[k]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                </React.Fragment>
               );
             })}
             {!done && <div className="row"><button type="button" className="btn sm" onClick={() => addSet(i)}>+ Set</button><button type="button" className="btn sm" onClick={() => removeSet(i)}>− Set</button></div>}

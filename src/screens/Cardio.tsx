@@ -96,7 +96,7 @@ export default function CardioScreen() {
       <section className="card col">
         <span className="b">Plan settings</span>
         <div className="between"><span className="small">Starting Zone 2 / week</span><Stepper value={st.cardio.startMinutes} step={15} min={30} max={300} onChange={(v) => setSettings({ cardio: { ...st.cardio, startMinutes: v } })} label="minutes" fmt={(v) => `${v}m`} /></div>
-        <div className="between"><span className="small">Daily cardio ring</span><Stepper value={st.cardio.dailyTarget} step={5} min={5} max={120} onChange={(v) => setSettings({ cardio: { ...st.cardio, dailyTarget: v } })} label="minutes" fmt={(v) => `${v}m`} /></div>
+        <div className="between"><span className="small">Cardio-day minimum</span><Stepper value={st.cardio.dailyTarget} step={5} min={5} max={120} onChange={(v) => setSettings({ cardio: { ...st.cardio, dailyTarget: v } })} label="minutes" fmt={(v) => `${v}m`} /></div>
         <label className="between"><span className="small">Max heart rate {hr && !st.cardio.maxHr ? `(est. ${hr})` : ''}</span><input className="input num" style={{ width: 90 }} inputMode="numeric" placeholder={hr ? String(hr) : 'bpm'} value={st.cardio.maxHr || ''} onChange={(e) => setSettings({ cardio: { ...st.cardio, maxHr: +e.target.value || null } })} /></label>
         <button type="button" className="btn sm" onClick={() => setSettings({ cardio: { ...st.cardio, planStart: today() } })}>Restart plan from this week</button>
       </section>

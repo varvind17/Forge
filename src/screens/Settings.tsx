@@ -94,7 +94,7 @@ export default function Settings() {
           <Row title="Default workout length"><Stepper value={st.defaultLength} step={5} min={20} max={120} onChange={(v) => set({ defaultLength: v })} label="minutes" fmt={(v) => `${v}m`} /></Row>
           <ListRow title="Monthly focus muscles" value={st.focus.join(', ') || 'None'} onClick={() => nav.go('train')} />
           <div className="listrow" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}><span>Starting experience</span><Seg value={st.experience} options={[['novice', 'Novice'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']]} onChange={(v) => set({ experience: v })} /></div>
-          {t('warmups', 'Add warm-up sets', 'Two ramp-up sets before the first big lift')}
+          {t('warmups', 'Add warm-up sets', 'A ramp before the first lift and one lighter set before every other exercise')}
         </div>
       </section>
 

@@ -30,7 +30,7 @@ export default function Yoga() {
       <section className="card pill-violet col">
         <div className="label" style={{ color: '#C9B8FF' }}>{ys.high.length ? 'Suggested · recovery day' : 'Suggested'}</div>
         <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{sugg.name} · {Math.round(flowSeconds(sugg) / 60)} min</div>
-        <div className="small" style={{ color: '#B7B0CF', lineHeight: 1.4 }}>{ys.high.length ? `${ys.high.slice(0, 3).map(([m, v]) => `${muscleLabel(m)} ${v}%`).join(', ')} strain. This low-effort session counts toward your Train ring without adding strain.` : 'Counts toward your Train ring when it runs 15 minutes or more.'}</div>
+        <div className="small" style={{ color: '#B7B0CF', lineHeight: 1.4 }}>{ys.high.length ? `${ys.high.slice(0, 3).map(([m, v]) => `${muscleLabel(m)} ${v}%`).join(', ')} strain. This low-effort session can replace today's lift or cardio without adding strain.` : "Fills your Mobility ring at 5 minutes, and counts as the day's session at 15 minutes or more."}</div>
         <div className="chips">{sugg.tags.map((t) => <span key={t} className="tag" style={{ background: '#2A2340', color: '#E4DEFA' }}>{t}</span>)}</div>
         <button type="button" className="btn violet lg" onClick={() => nav.go('yogaPlayer', { flowId: sugg.id })}>Start flow</button>
       </section>

@@ -1,5 +1,6 @@
 // Guided flows: [exercise id, seconds, sides]. Ids come from the exercise library (y_* are app-written poses).
-export type Flow = { id: string; name: string; tags: string[]; for: string[]; items: [string, number, number?][] };
+// short: a 5–10 min session that fits the optional daily mobility slot.
+export type Flow = { id: string; name: string; tags: string[]; for: string[]; items: [string, number, number?][]; short?: boolean };
 export const FLOWS: Flow[] = [
   { id: 'recovery', name: 'Recovery flow', tags: ['Hips', 'Hamstrings', 'T-spine', 'Balance'], for: ['quadriceps', 'hamstrings', 'glutes', 'lower back'],
     items: [['y_cat_cow', 60], ['y_worlds_greatest', 45, 2], ['y_9090', 120], ['y_half_splits', 60, 2], ['y_pigeon', 90, 2], ['y_thread_needle', 45, 2], ['y_single_leg_stance', 30, 2], ['y_supine_twist', 45, 2], ['y_breathing', 120]] },
@@ -7,12 +8,16 @@ export const FLOWS: Flow[] = [
     items: [['y_cat_cow', 45], ['y_low_lunge', 45, 2], ['y_lizard', 45, 2], ['y_9090', 90], ['y_frog', 60], ['y_pigeon', 60, 2], ['y_happy_baby', 60], ['y_figure4', 45, 2]] },
   { id: 'upper', name: 'Shoulders & T-spine', tags: ['Shoulders', 'Upper back'], for: ['shoulders', 'chest', 'lats', 'middle back'],
     items: [['y_cat_cow', 45], ['y_thread_needle', 45, 2], ['y_open_book', 45, 2], ['y_puppy', 60], ['y_wall_slide', 60], ['y_down_dog', 45], ['y_side_bend', 30, 2], ['y_childs_pose', 60]] },
-  { id: 'balance', name: 'Balance & proprioception', tags: ['Balance', 'Ankles'], for: ['calves'],
+  { id: 'balance', name: 'Balance & proprioception', tags: ['Balance', 'Ankles'], for: ['calves'], short: true,
     items: [['y_ankle_rock', 45, 2], ['y_single_leg_stance', 30, 2], ['y_tandem_stance', 60], ['y_tree', 30, 2], ['y_sl_rdl_reach', 45, 2], ['y_warrior3', 30, 2], ['y_bird_dog', 60]] },
-  { id: 'cooldown', name: 'Post-lift cool-down', tags: ['Full body'], for: [],
+  { id: 'cooldown', name: 'Post-lift cool-down', tags: ['Full body'], for: [], short: true,
     items: [['y_childs_pose', 45], ['y_couch_stretch', 45, 2], ['y_half_splits', 45, 2], ['y_figure4', 30, 2], ['y_puppy', 45], ['y_breathing', 90]] },
-  { id: 'morning', name: 'Morning mobility', tags: ['Full body', 'Quick'], for: [],
+  { id: 'morning', name: 'Morning mobility', tags: ['Full body', 'Quick'], for: [], short: true,
     items: [['y_cat_cow', 45], ['y_down_dog', 45], ['y_worlds_greatest', 30, 2], ['y_deep_squat', 45], ['y_open_book', 30, 2], ['y_forward_fold', 30], ['y_single_leg_stance', 20, 2]] },
+  { id: 'prop_mix', name: 'Mobility + balance mix', tags: ['Balance', 'Hips', 'Ankles', 'Quick'], for: [], short: true,
+    items: [['y_cat_cow', 45], ['y_worlds_greatest', 30, 2], ['y_ankle_rock', 30, 2], ['y_single_leg_stance', 30, 2], ['y_sl_rdl_reach', 30, 2], ['y_tandem_stance', 45], ['y_deep_squat', 45]] },
+  { id: 'evening', name: 'Evening wind-down', tags: ['Hips', 'Low back', 'Breathing', 'Quick'], for: [], short: true,
+    items: [['y_childs_pose', 45], ['y_figure4', 45, 2], ['y_supine_twist', 45, 2], ['y_butterfly', 45], ['y_happy_baby', 45], ['y_breathing', 90]] },
   { id: 'lowback', name: 'Low back reset', tags: ['Low back', 'Core'], for: ['lower back', 'abdominals'],
     items: [['y_cat_cow', 60], ['y_childs_pose', 60], ['y_bird_dog', 60], ['y_bridge', 45], ['y_supine_twist', 45, 2], ['y_happy_baby', 45], ['y_cobra', 30], ['y_breathing', 90]] },
 ];

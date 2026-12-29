@@ -131,6 +131,67 @@ const restFor = (e: Ex | undefined) => (isCompound(e) ? getDB().settings.rest.co
 // Minutes a slot takes: each set ~45 s of work plus rest.
 const slotMinutes = (e: Ex | undefined, sets: number) => (sets * (40 + restFor(e))) / 60;
 
+// ---------- effort rating (reps in reserve) ----------
+// After each working set you rate how many more reps you could have done: Easy 3+, Medium 1–2, Hard 0.
+// Medium is the target, so the chooser below aims for about 1.5 reps left.
+export type Effort = 'easy' | 'medium' | 'hard';
+export const EFFORT_RIR: Record<Effort, number> = { easy: 3, medium: 1.5, hard: 0 };
+export const TARGET_RIR = 1.5;
+export const effortOf = (rir?: number): Effort | null => (rir === undefined || rir === null ? null : rir >= 2.5 ? 'easy' : rir >= 1 ? 'medium' : 'hard');
+// "3+" usually means 3–5 left, so Easy counts as 4 when working out how much harder to go.
+const capacityRir = (rir: number) => (rir >= 2.5 ? 4 : rir);
+
+// Best weight × reps for a strength estimate, aiming for TARGET_RIR. `dir` limits it to harder or
+// easier than the reference set; among near-equal choices it changes reps before weight.
+function chooseLoad(est: number, w: number, r: number, lo: number, hi: number, opts: number[] | null, dir: 'up' | 'down' | 'any') {
+  const ws = (opts && opts.length ? opts : Array.from({ length: 11 }, (_, k) => w + (k - 5) * 5)).filter((x) => x > 0 && x >= w * 0.7 - 1e-9 && x <= w * 1.3 + 1e-9);
+  const pos = (x: number) => (opts && opts.length ? opts.findIndex((o) => Math.abs(o - x) < 1e-9) : Math.round(x / 5));
+  const p0 = pos(roundTo(opts, w));
+  let best: { w: number; r: number; sc: number } | null = null;
+  for (const cw of ws) for (let reps = lo; reps <= hi; reps++) {
+    if (dir === 'up' && !(cw > w + 1e-9 || (Math.abs(cw - w) < 1e-9 && reps > r))) continue;
+    if (dir === 'down' && !(cw < w - 1e-9 || (Math.abs(cw - w) < 1e-9 && reps < r))) continue;
+    const pred = 30 * (est / cw - 1) - reps; // reps left at this weight
+    const sc = Math.abs(pred - TARGET_RIR) + 0.35 * Math.abs(pos(cw) - p0) + (pred < 0 ? 2 : 0);
+    if (!best || sc < best.sc - 1e-9) best = { w: cw, r: reps, sc };
+  }
+  return best;
+}
+
+// After you rate a working set, what the remaining sets of that exercise should be.
+export function adjustAfterSet(e: Ex | undefined, done: { w: number | null; r: number | null }, effort: Effort, lo: number, hi: number, g: Gym): { w: number | null; r: number } | null {
+  const r = done.r || 0; if (!r) return null;
+  const rir = EFFORT_RIR[effort];
+  if (effort === 'medium') return { w: done.w, r: Math.max(1, r) };
+  // Each following set loses about half a rep to fatigue.
+  const cap = r + capacityRir(rir) - 0.5;
+  if (!done.w) {
+    const reps = Math.max(1, Math.round(cap - TARGET_RIR));
+    const nr = effort === 'easy' ? Math.max(r + 1, reps) : Math.min(Math.max(1, r - 1), reps);
+    return { w: null, r: nr };
+  }
+  const opts = e ? loadOptions(e, g) : null;
+  const est = done.w * (1 + cap / 30);
+  const pick = chooseLoad(est, done.w, r, Math.min(lo, r), Math.max(hi, effort === 'easy' ? r + 1 : hi), opts, effort === 'easy' ? 'up' : 'down');
+  if (!pick) return null;
+  return { w: pick.w, r: pick.r };
+}
+
+// ---------- warm-up sets ----------
+// A ramp before the day's first lift (3 sets when it's heavy, 2 otherwise) and one lighter feeler set
+// before every other exercise, so each movement gets practised before working sets.
+export function warmupSets(e: Ex | undefined, workW: number | null, workR: number, first: boolean, g: Gym): SetLog[] {
+  const opts = e ? loadOptions(e, g) : null;
+  const mk = (pct: number, reps: number): SetLog => ({ tw: workW ? Math.max(opts?.[0] ?? 0, roundTo(opts, workW * pct, 'down')) || null : null, tr: reps, w: null, r: null, done: false, warm: true });
+  // No known working weight: light, then moderate (you pick the weights).
+  if (!workW) return (first ? [8, 4] : [Math.max(3, Math.ceil(workR / 2))]).map((n) => ({ tw: null, tr: n, w: null, r: null, done: false, warm: true }));
+  const ramp = first ? (workW >= 135 ? [[0.4, 8], [0.6, 5], [0.8, 3]] : [[0.5, 8], [0.75, 4]]) : [[0.6, Math.min(8, Math.max(4, Math.ceil(workR * 0.6)))]];
+  const out = ramp.map(([p, n]) => mk(p, n));
+  // Drop duplicates where the gym's smallest step makes two warm-ups the same weight, or one equals the working weight.
+  return out.filter((s, k) => (s.tw === null || s.tw < workW) && (k === 0 || s.tw !== out[k - 1].tw));
+}
+export const warmupFor = (sets: SetLog[]) => sets.find((s) => !s.warm);
+
 // Weight & reps for the next session of an exercise (double progression / linear).
 // With no recent history in this rep range (new to Forge, imported, or a different range), it works
 // from a strength estimate: this exercise's own history, or else the most similar one you've done.
@@ -167,9 +228,29 @@ export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'lin
     return { w: topW, r: hi };
   }
   const hitTop = last.sets.every((x) => (x.r || 0) >= hi);
-  if (!topW) return { w: null, r: Math.min(hi, Math.max(...last.sets.map((x) => x.r || 0)) + 1) };
-  if (hitTop && sameRange) return { w: nextUp(opts, topW), r: lo };
+  // Effort ratings from last time (Easy / Medium / Hard) steer how big a step to take.
+  const rated = last.sets.filter((x) => x.rir !== undefined);
+  const avgRir = rated.length ? rated.reduce((a, x) => a + (x.rir || 0), 0) / rated.length : null;
+  if (!topW) {
+    const top = Math.max(...last.sets.map((x) => x.r || 0));
+    const step = avgRir === null ? 1 : avgRir >= 2.5 ? 2 : avgRir < 1 ? 0 : 1;
+    return { w: null, r: Math.max(1, top + step), note: avgRir !== null && avgRir >= 2.5 ? 'Felt easy last time: +2 reps' : undefined };
+  }
   const bestReps = Math.max(...last.sets.filter((x) => (x.w || 0) === topW).map((x) => x.r || 0));
+  if (avgRir !== null && sameRange) {
+    // Strength estimate from the last rated set at the top weight (the most fatigued, so a fair read).
+    const ref = [...last.sets].reverse().find((x) => (x.w || 0) === topW && x.rir !== undefined) || rated[rated.length - 1];
+    const est = (ref.w || topW) * (1 + ((ref.r || 0) + capacityRir(ref.rir || 0)) / 30);
+    if (avgRir >= 2.5) {
+      const pick = chooseLoad(est, topW, bestReps, lo, hi, opts, 'up');
+      if (pick) return { w: pick.w, r: pick.r, note: 'Felt easy last time: bigger step up' };
+    }
+    if (avgRir < 1) {
+      if (bestReps < lo) { const pick = chooseLoad(est, topW, bestReps, lo, hi, opts, 'down'); if (pick) return { w: pick.w, r: pick.r, note: 'Felt hard and short of reps last time: lighter' }; }
+      if (!hitTop) return { w: topW, r: Math.min(hi, Math.max(lo, bestReps)), note: 'Felt hard last time: same weight, match your reps' };
+    }
+  }
+  if (hitTop && sameRange) return { w: nextUp(opts, topW), r: lo };
   return { w: topW, r: Math.min(hi, Math.max(lo, bestReps + (sameRange ? 1 : 0))) };
 }
 
@@ -255,8 +336,10 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
       items.splice(Math.min(3, items.length), 0, { slot, ex, sets: Array.from({ length: 3 }, () => ({ tw: sug.w, tr: sug.r, w: null, r: null, done: false })), lo, hi, rest: restFor(ex), note });
     }
   }
-  // Fit to the time available: 5 min warm-up, then drop accessories from the end, or add sets if there's room.
-  const total = () => 5 + items.reduce((a, it) => a + slotMinutes(it.ex, it.sets.length), 0);
+  // Fit to the time available, counting warm-ups, then drop accessories from the end, or add sets if there's room.
+  // Warm-ups: about 3 min of ramp sets for the first lift and 1 min of feeler set for each one after.
+  const warmMin = () => (st.warmups && items.length ? 3 + (items.length - 1) : 0);
+  const total = () => 2 + warmMin() + items.reduce((a, it) => a + slotMinutes(it.ex, it.sets.filter((x) => !x.warm).length), 0);
   const keep = p.id === 'sl5' ? items.length : Math.min(2, items.length);
   while (total() > mins + 3 && items.length > keep) {
     const last = items[items.length - 1];
@@ -270,11 +353,12 @@ export function planWorkout(minutes?: number, programId?: string, dayKey?: strin
       it.sets.push({ ...it.sets[0] });
     }
   }
-  // Warm-up ramp for the first compound lift.
-  if (st.warmups && items[0] && isCompound(items[0].ex) && items[0].sets[0]?.tw && (items[0].sets[0].tw as number) >= 50) {
-    const w0 = items[0].sets[0].tw as number; const opts = loadOptions(items[0].ex, g);
-    items[0].sets.unshift({ tw: roundTo(opts, w0 * 0.5), tr: 8, w: null, r: null, done: false, warm: true }, { tw: roundTo(opts, w0 * 0.75), tr: 4, w: null, r: null, done: false, warm: true });
-  }
+  // Warm-up sets before every exercise: a ramp for the first lift, one feeler set for the rest.
+  if (st.warmups) items.forEach((it, k) => {
+    if (p.id === '531' && k === 1 && items[0]?.ex.id === it.ex.id) return; // BBB sets follow the same lift's main sets
+    const s0 = it.sets[0];
+    it.sets.unshift(...warmupSets(it.ex, s0?.tw ?? null, s0?.tr ?? it.lo, k === 0, g));
+  });
   return { programId: p.id, dayKey: day.key, title: day.title, minutes: Math.round(total()), gymId: g.id, items, cycleWeek: p.id === '531' ? week : undefined };
 }
 
