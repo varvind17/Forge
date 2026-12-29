@@ -3,11 +3,11 @@ import { getSecrets, getDB } from './store';
 
 export const hasKey = () => !!getSecrets().claudeKey;
 
-export async function ask(prompt: string, opts: { system?: string; image?: { data: string; type: string }; max?: number } = {}) {
+export async function ask(prompt: string, opts: { system?: string; image?: { data: string; type: string }; images?: { data: string; type: string }[]; max?: number } = {}) {
   const key = getSecrets().claudeKey;
   if (!key) throw new Error('Add your Claude API key in Settings to use this.');
   const content: any[] = [];
-  if (opts.image) content.push({ type: 'image', source: { type: 'base64', media_type: opts.image.type, data: opts.image.data } });
+  for (const im of [...(opts.image ? [opts.image] : []), ...(opts.images || [])]) content.push({ type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } });
   content.push({ type: 'text', text: prompt });
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

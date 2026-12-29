@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB, put, remove, uid, today, list, setSettings, Feel, getDB } from '../lib/store';
+import { useDB, put, remove, uid, today, list, setSettings, Feel, getDB, Cardio, Review } from '../lib/store';
+import { hasKey } from '../lib/claude';
+import { readAndReview, shrinkForAI, fmtPace, Shot } from '../lib/workoutReview';
 import { cardioPlan, maxHr } from '../lib/daily';
 import { RUN_PLANS, runPlan, planState, storedWeek, Seg, Session, segMinutes, SEG_LABEL, segHint } from '../lib/runplans';
 import { Back, I, Icon, Bar, fmtMin, toast, C, fmtDate, Chips, Stepper, Sheet } from '../components/ui';
@@ -56,6 +58,10 @@ export default function CardioScreen() {
   const [plansOpen, setPlansOpen] = useState(false);
   const [why, setWhy] = useState(false);
   const [fin, setFin] = useState<null | { minutes: string; dist: string; feel: Feel | null; fromTimer: boolean }>(null);
+  const shotInput = useRef<HTMLInputElement>(null);
+  const [shotBusy, setShotBusy] = useState(false);
+  const [shotRes, setShotRes] = useState<null | { shot: Shot; review: Review; attach: string; feel: Feel | null }>(null);
+  const [openRev, setOpenRev] = useState<string | null>(null);
   const lastPhase = useRef(-2), lastSec = useRef(-1), halfSaid = useRef(-1), targetSaid = useRef(false);
   const saveLive = (l: Live | null) => { setLive(l); try { localStorage.setItem('forge.cardio', JSON.stringify(l)); } catch {} };
   useEffect(() => { if (!live) return; keepAwake(true); const t = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(t); }, [!!live]);
@@ -113,6 +119,39 @@ export default function CardioScreen() {
     put('cardio', { id: uid('c'), u: 0, date: manual.date, kind: manual.kind, mode, minutes: mm, avgHr: manual.hr ? +manual.hr : undefined });
     setManual({ ...manual, minutes: '', hr: '' }); toast('Logged');
   };
+  // ---------- workout screenshot → stats + review ----------
+  const sameDay = (d: string) => list('cardio').filter((c) => c.date === d).sort((a, b) => b.u - a.u);
+  const pickTarget = (d: string): Cardio | null => sameDay(d).find((c) => !c.src) || null;
+  const onShots = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    setShotBusy(true);
+    try {
+      const imgs = await Promise.all(Array.from(files).slice(0, 4).map(shrinkForAI));
+      let target = pickTarget(today());
+      let res = await readAndReview(imgs, target);
+      if (res.shot.date && res.shot.date !== today()) { const t2 = pickTarget(res.shot.date); if (t2?.id !== target?.id) { target = t2; res = await readAndReview(imgs, target); } }
+      const attach = target ? target.id : rp && ps && !ps.finished && (res.shot.date || today()) === today() ? 'plan' : 'new';
+      setShotRes({ ...res, attach, feel: attach === 'plan' || target?.plan ? ({ more: 'easy', right: 'ok', hard: 'hard' } as const)[res.review.verdict] : null });
+    } catch (e: any) { toast(e.message || "Couldn't read that screenshot"); } finally { setShotBusy(false); }
+  };
+  const modeFrom = (t?: string) => { const x = (t || '').toLowerCase(); return /indoor run|treadmill/.test(x) ? 'Treadmill' : /run|jog/.test(x) ? 'Run' : /walk|hik/.test(x) ? 'Walk' : /cycl|bike/.test(x) ? 'Bike' : /row/.test(x) ? 'Row' : /ellip/.test(x) ? 'Elliptical' : /stair/.test(x) ? 'Stairs' : /swim/.test(x) ? 'Swim' : 'Other'; };
+  const saveShot = () => {
+    if (!shotRes) return;
+    const { shot, review, attach, feel } = shotRes;
+    const extra = { minutes: Math.max(1, Math.round(shot.minutes || 0)), ...(shot.distMi ? { dist: shot.distMi * 1.609344 } : {}), ...(shot.avgHr ? { avgHr: Math.round(shot.avgHr) } : {}),
+      ...(shot.maxHr ? { hrMax: Math.round(shot.maxHr) } : {}), ...(shot.activeKcal || shot.totalKcal ? { kcal: Math.round(shot.activeKcal || shot.totalKcal!) } : {}),
+      ...(shot.paceSecMi ? { pace: Math.round(shot.paceSecMi) } : {}), ...(shot.zones ? { zones: shot.zones } : {}), review, src: 'shot' as const, ...(feel ? { feel } : {}) };
+    const old = list('cardio').find((c) => c.id === attach);
+    if (old) put('cardio', { ...old, ...extra });
+    else {
+      const date = shot.date && shot.date <= today() ? shot.date : today();
+      const planned = attach === 'plan' && ps && sess ? { plan: ps.plan.id, pw: storedWeek(ps), pd: day, title: sess.title } : {};
+      put('cardio', { id: uid('c'), u: 0, date, kind: attach === 'plan' && sess ? sess.kind : p.nextKind === 'intervals' ? 'intervals' : 'z2', mode: modeFrom(shot.type), ...planned, ...extra });
+    }
+    setShotRes(null); toast(feel === 'hard' && (attach === 'plan' || old?.plan) ? 'Saved · this week will repeat' : 'Saved with review');
+  };
+  const VERDICT = VERDICT_C;
+
   const recent = list('cardio').sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 10);
   const planName = rp ? rp.name : 'Aerobic base';
   const seg = live?.segs && ph && ph.i >= 0 ? live.segs[ph.i] : null;
@@ -123,6 +162,12 @@ export default function CardioScreen() {
     <div className="screen fadein">
       <Back onClick={nav.back} />
       <div><h1 className="h1">Cardio</h1><div className="sub">{planName} · week {rp && ps ? `${ps.weekNo} of ${rp.weeks}` : p.week}</div></div>
+      {!live && <section className="card col" style={{ gap: 8 }}>
+        <div className="between"><div><div className="b">Review a workout screenshot</div><div className="xs muted" style={{ lineHeight: 1.4 }}>Apple Fitness summary, its heart-rate page, or a treadmill screen. Pick up to 4.</div></div>
+          <button type="button" className="btn sm white" disabled={shotBusy || !hasKey()} onClick={() => shotInput.current?.click()}><I d={Icon.camera} size={14} />{shotBusy ? 'Reading…' : 'Add'}</button></div>
+        {!hasKey() && <div className="xs" style={{ color: C.amber }}>Needs your Claude API key (Settings → Claude AI).</div>}
+        <input ref={shotInput} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { onShots(e.target.files); e.target.value = ''; }} />
+      </section>}
       {live ? (
         <section className="card col" style={{ borderColor: '#5A3A28', background: '#1E1611', gap: 12 }}>
           <div className="label" style={{ color: C.orange }}>{live.title || (live.kind === 'intervals' ? 'Intervals' : 'Zone 2')} · {live.mode}</div>
@@ -212,7 +257,14 @@ export default function CardioScreen() {
         <button type="button" className="btn sm" onClick={() => setSettings({ cardio: { ...st.cardio, planStart: today() } })}>{rp ? 'Restart this plan from week 1' : 'Restart plan from this week'}</button>
       </section>
       {recent.length > 0 && <section className="col" style={{ gap: 0 }}><span className="label" style={{ marginBottom: 4 }}>Recent</span>
-        {recent.map((c) => <div key={c.id} className="listrow"><div className="grow"><div className="small">{c.title || `${c.mode} · ${c.kind === 'z2' ? 'Zone 2' : c.kind === 'intervals' ? 'Intervals' : 'Other'}`}</div><div className="xs muted">{fmtDate(c.date)} · {c.mode}{c.dist ? ` · ${(st.dist === 'km' ? c.dist : c.dist / 1.609344).toFixed(1)} ${st.dist}` : ''}{c.avgHr ? ` · ${c.avgHr} bpm` : ''}{c.feel ? ` · ${{ easy: 'felt easy', ok: 'about right', hard: 'too much' }[c.feel]}` : ''}</div></div><span className="small b">{c.minutes} min</span><button type="button" className="btn sm" aria-label="Delete" onClick={() => remove('cardio', c.id)}><I d={Icon.trash} size={14} /></button></div>)}
+        {recent.map((c) => <div key={c.id} className="listrow" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="grow" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'inherit', minWidth: 0 }} aria-expanded={openRev === c.id} onClick={() => c.review && setOpenRev(openRev === c.id ? null : c.id)}>
+            <div className="small">{c.title || `${c.mode} · ${c.kind === 'z2' ? 'Zone 2' : c.kind === 'intervals' ? 'Intervals' : 'Other'}`}{c.review && <span className="xs b" style={{ color: VERDICT[c.review.verdict][1], marginLeft: 6 }}>{VERDICT[c.review.verdict][0]}</span>}</div>
+            <div className="xs muted">{fmtDate(c.date)} · {c.mode}{c.dist ? ` · ${(st.dist === 'km' ? c.dist : c.dist / 1.609344).toFixed(2)} ${st.dist}` : ''}{c.pace ? ` · ${fmtPace(c.pace)}` : ''}{c.avgHr ? ` · ${c.avgHr} bpm` : ''}{c.kcal ? ` · ${c.kcal} cal` : ''}{c.feel && !c.review ? ` · ${{ easy: 'felt easy', ok: 'about right', hard: 'too much' }[c.feel]}` : ''}</div>
+          </button>
+          <span className="small b">{c.minutes} min</span><button type="button" className="btn sm" aria-label="Delete" onClick={() => remove('cardio', c.id)}><I d={Icon.trash} size={14} /></button>
+          {openRev === c.id && c.review && <ReviewBody r={c.review} />}
+        </div>)}
       </section>}
 
       <Sheet open={plansOpen} onClose={() => setPlansOpen(false)} label="Choose a cardio plan">
@@ -226,6 +278,38 @@ export default function CardioScreen() {
             <span className="small" style={{ color: '#C9CDD4', lineHeight: 1.4 }}>{x.blurb}</span>
           </button>;
         })}
+      </Sheet>
+      <Sheet open={!!shotRes} onClose={() => setShotRes(null)} label="Workout review">
+        {shotRes && (() => {
+          const { shot, review } = shotRes;
+          const d = shot.date && shot.date <= today() ? shot.date : today();
+          const stat = (l: string, v?: string) => v ? <div className="col" style={{ gap: 2 }}><span className="xs muted">{l}</span><span className="b num" style={{ fontSize: 18 }}>{v}</span></div> : null;
+          const opts: [string, string][] = [...sameDay(d).map((c) => [c.id, `Update: ${c.title || c.mode} · ${c.minutes} min`] as [string, string]), ...(rp && ps && !ps.finished && sess && d === today() ? [['plan', `Plan: ${sess.title}`] as [string, string]] : []), ['new', 'New session']];
+          const planLinked = shotRes.attach === 'plan' || !!list('cardio').find((c) => c.id === shotRes.attach)?.plan;
+          return <>
+            <div className="between"><div className="b">{shot.type || 'Workout'}</div><span className="xs muted">{fmtDate(d)}</span></div>
+            <div className="grid3" style={{ rowGap: 12 }}>
+              {stat('Time', shot.minutes ? fmtMin(Math.round(shot.minutes * 60)) : undefined)}
+              {stat('Distance', shot.distMi ? `${(st.dist === 'km' ? shot.distMi * 1.609344 : shot.distMi).toFixed(2)} ${st.dist}` : undefined)}
+              {stat('Pace', shot.paceSecMi ? fmtPace(shot.paceSecMi) : undefined)}
+              {stat('Avg HR', shot.avgHr ? `${Math.round(shot.avgHr)}` : undefined)}
+              {stat('Max HR', shot.maxHr ? `${Math.round(shot.maxHr)}` : undefined)}
+              {stat('Calories', shot.activeKcal || shot.totalKcal ? `${Math.round(shot.activeKcal || shot.totalKcal!)}` : undefined)}
+            </div>
+            <ReviewBody r={review} />
+            {!shot.avgHr && <div className="xs muted" style={{ lineHeight: 1.45 }}>No heart rate in this screenshot. For a better call, also add the workout's heart-rate page: Fitness app → the workout → scroll to Heart Rate.</div>}
+            {!maxHr() && <div className="xs" style={{ color: C.amber, lineHeight: 1.45 }}>Add your birth year (Settings) or max heart rate (below) so heart rate can be checked against your zones.</div>}
+            <span className="small">Save to</span>
+            <div className="chips">{opts.map(([k, l]) => <button key={k} type="button" className={'chip' + (shotRes.attach === k ? ' on' : '')} onClick={() => setShotRes({ ...shotRes, attach: k, feel: k === 'plan' || list('cardio').find((c) => c.id === k)?.plan ? shotRes.feel || ({ more: 'easy', right: 'ok', hard: 'hard' } as const)[review.verdict] : null })}>{l}</button>)}</div>
+            {planLinked && <>
+              <span className="small">How did it feel?</span>
+              <div className="effort-btns">{([['easy', 'Easier than expected', 'easy'], ['ok', 'About right', 'medium'], ['hard', 'Too much', 'hard']] as [Feel, string, string][]).map(([k, l, cls]) => (
+                <button key={k} type="button" className={'effort-btn ' + cls + (shotRes.feel === k ? ' on' : '')} style={{ height: 52, padding: '0 6px' }} onClick={() => setShotRes({ ...shotRes, feel: k })}><b style={{ fontSize: 13 }}>{l}</b></button>))}</div>
+              <div className="xs muted">Pre-filled from the review. "Too much" repeats this week of the plan.</div>
+            </>}
+            <button type="button" className="btn orange lg" onClick={saveShot}>Save</button>
+          </>;
+        })()}
       </Sheet>
       <Sheet open={!!fin} onClose={() => setFin(null)} label="Log session">
         {fin && <>
@@ -243,6 +327,20 @@ export default function CardioScreen() {
           <button type="button" className="btn orange lg" onClick={saveFinish}>Save</button>
         </>}
       </Sheet>
+    </div>
+  );
+}
+
+const VERDICT_C: Record<Review['verdict'], [string, string]> = { more: ['Could have done more', C.amber], right: ['About right', C.lime], hard: ['Pushed too hard', C.red] };
+function ReviewBody({ r }: { r: Review }) {
+  const [label, color] = VERDICT_C[r.verdict];
+  return (
+    <div className="col" style={{ gap: 6, width: '100%', padding: '10px 12px', borderRadius: 14, background: 'var(--card2)', border: `1px solid ${color}55` }}>
+      <span className="xs b" style={{ color, letterSpacing: '.06em', textTransform: 'uppercase' }}>{label}</span>
+      <div className="small b" style={{ lineHeight: 1.35 }}>{r.headline}</div>
+      {r.points.map((x, i) => <div key={i} className="xs" style={{ color: '#C9CDD4', lineHeight: 1.45 }}>• {x}</div>)}
+      {r.next && <div className="xs" style={{ lineHeight: 1.45 }}><b>Next time:</b> {r.next}</div>}
+      {r.target && <div className="xs" style={{ lineHeight: 1.45 }}><b>On track:</b> {r.target}</div>}
     </div>
   );
 }

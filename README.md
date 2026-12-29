@@ -18,7 +18,7 @@ A phone-first web app (PWA) that installs to your iPhone home screen, works offl
     - swap to a similar exercise
     - add exercises by typing or speaking ("add 3 sets of face pulls")
 - **Exercise library**: 955 exercises with written how-tos and start/end photos for most, plus any you add yourself. Any exercise, stretch or machine can take your own picture: Find image (Google Images), then paste or choose the screenshot.
-- **Cardio**: pick a plan: Aerobic base (Zone 2 + weekly 4×4), Couch to 5K, 5K → 10K, 10K → Half, Half → Marathon, Increase VO₂ max or Fat loss. Guided sessions call out each run/walk/interval segment; a week repeats if a session was too much or after a 9-day gap. Runs count toward leg strain, and marathon peak weeks trim a leg set on lift days.
+- **Cardio**: pick a plan: Aerobic base (Zone 2 + weekly 4×4), Couch to 5K, 5K → 10K, 10K → Half, Half → Marathon, Increase VO₂ max or Fat loss. Guided sessions call out each run/walk/interval segment; a week repeats if a session was too much or after a 9-day gap. Runs count toward leg strain, and marathon peak weeks trim a leg set on lift days. **Review a workout screenshot**: add an Apple Fitness summary (plus its heart-rate page) or a treadmill screen; Claude reads time, distance, pace, heart rate and calories, saves them to the session, and says whether you could have done more, got it about right, or pushed too hard, and whether you're on track for the week.
 - **Yoga & mobility**: guided flows with 30–45 s holds (optional second round of long stretches), spoken pose names, +15 s, a recovery suggestion when strain is high, and monthly mobility and balance tests.
 - **Eat**:
   - Macro rings and calories.

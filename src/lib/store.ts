@@ -13,7 +13,10 @@ export type Workout = Rec & {
 };
 // plan/pw/pd: which run-plan session this was (plan id, week index, day index). feel: how it went, for the plan's progression.
 export type Feel = 'easy' | 'ok' | 'hard';
-export type Cardio = Rec & { date: string; kind: 'z2' | 'intervals' | 'other'; mode: string; minutes: number; avgHr?: number; note?: string; plan?: string; pw?: number; pd?: number; feel?: Feel; dist?: number; title?: string };
+export type Cardio = Rec & { date: string; kind: 'z2' | 'intervals' | 'other'; mode: string; minutes: number; avgHr?: number; note?: string; plan?: string; pw?: number; pd?: number; feel?: Feel; dist?: number; title?: string;
+  // From a workout screenshot (Apple Fitness etc.): max HR, calories, pace in s/mi, minutes per HR zone, and the review.
+  hrMax?: number; kcal?: number; pace?: number; zones?: number[]; review?: Review; src?: 'shot' };
+export type Review = { verdict: 'more' | 'right' | 'hard'; headline: string; points: string[]; next: string; target?: string };
 // A picture you attached to an exercise, stretch or piece of equipment. The image itself lives on the device
 // (IndexedDB) and in Dropbox under /images/<file>; this record syncs which file goes with which key.
 export type ImageRec = Rec & { key: string; file: string };
