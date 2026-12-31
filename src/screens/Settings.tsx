@@ -9,6 +9,7 @@ import { testKey, exercisesForEquipment, hasKey } from '../lib/claude';
 import { chime, tick, say, unlockAudio, englishVoices, bestVoice, voiceQuality } from '../lib/sound';
 import { Thumb, ImageSheet } from '../components/thumb';
 import { eqKey } from '../lib/images';
+import { buildLabel, checkForUpdate } from '../lib/update';
 import { Back, Toggle, Seg, Stepper, ListRow, I, Icon, toast, C, fmtMin, Chips, ConfirmButton, PreviewNote } from '../components/ui';
 
 const Row = ({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) => (
@@ -157,6 +158,12 @@ export default function Settings() {
           <div className="listrow"><span className="grow">Delete all data on this device</span><ConfirmButton className="btn sm danger" label="Delete" confirmLabel="Tap again" onConfirm={() => { resetAll(); nav.tab('home'); }} /></div>
         </div>
         <div className="xs dim" style={{ lineHeight: 1.45 }}>Exercise library based on the public-domain free-exercise-db, plus exercises and yoga poses written for this app. Food values are approximate. Packaged foods come from Open Food Facts.</div>
+      </section>
+      <section className="col"><span className="label">App version</span>
+        <div className="card tight">
+          <div className="listrow"><div className="grow"><div>Forge · {buildLabel()}</div><div className="xs muted">Updates install by themselves when the app comes back to the screen.</div></div>
+            <button type="button" className="btn sm" onClick={async () => { const r = await checkForUpdate(() => false, true); toast(r === 'current' ? "You're on the newest version" : r === 'offline' ? "Couldn't check (offline?)" : 'Updating…'); }}>Check now</button></div>
+        </div>
       </section>
     </div>
   );

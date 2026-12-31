@@ -11,6 +11,8 @@ import { nextRun, segMinutes } from '../lib/runplans';
 import { dayTotals, targets } from '../lib/nutrition';
 import { hasKey, weeklyCheckin } from '../lib/claude';
 import { keepAwake } from '../lib/sound';
+import { cardioOptions } from '../lib/cardioMenu';
+import { LogActivitySheet, markCardioDone, markYogaDone } from '../components/logActivity';
 import { syncNow, onSync, syncState, dropboxConnected } from '../lib/dropbox';
 import { getSecrets } from '../lib/store';
 
@@ -58,6 +60,9 @@ export default function Home() {
   const dk = dayKind(d);
   const kind = dk.kind;
   const mob = dailyMobility(d);
+  const [logOpen, setLogOpen] = useState<null | 'cardio' | 'yoga'>(null);
+  const menu = useMemo(() => cardioOptions(d), [db, d]);
+  const sugg = menu.options.find((o) => o.id === menu.suggested)!;
   const tmr = tomorrowKind(d);
   const lifted = liftOn(d);
   const cMin = cardioMinutes(d);
@@ -194,18 +199,24 @@ export default function Home() {
       </>)}
 
       {kind === 'cardio' && (
-        <button type="button" className="card col" style={{ gap: 6, padding: 16, textAlign: 'left', borderColor: '#5A3A28', background: '#1E1611' }} onClick={() => nav.go('cardio')}>
+        <div className="card col" style={{ gap: 6, padding: 16, borderColor: '#5A3A28', background: '#1E1611' }}>
+          <button type="button" className="col" style={{ gap: 6, textAlign: 'left', background: 'none', border: 0, padding: 0, color: 'inherit' }} onClick={() => nav.go('cardio')}>
           <div className="label" style={{ color: C.orange }}>Cardio day</div>
           {runToday ? <div className="b">Done ✓ · {runToday.title || 'Plan session'} · {runToday.minutes} min</div> : nr ? <>
             <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{nr.session.title}</div>
             <div className="small muted">{nr.ps.plan.name} · week {nr.ps.weekNo} of {nr.ps.plan.weeks} · {nr.session.segs.some((x) => x.s === 0) ? 'open-ended' : `${segMinutes(nr.session.segs)} min`}</div>
             <span className="btn orange" style={{ marginTop: 6 }}><I d={Icon.play} size={14} fill="#0B0C0E" />Start cardio</span>
           </> : cMin >= st.cardio.dailyTarget ? <div className="b">Done ✓ · {cMin} min</div> : <>
-            <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{cp.nextKind === 'intervals' ? 'Intervals · 4 × 4 min' : `Zone 2 · ${Math.max(cp.nextMinutes, st.cardio.dailyTarget)} min`}</div>
-            <div className="small muted">{cp.nextKind === 'intervals' ? 'About 38 min with warm-up and cool-down' : cp.z2Hr ? `Easy, HR ${cp.z2Hr[0]}–${cp.z2Hr[1]}` : 'Easy, conversational pace'} · this week {cp.z2Done} / {cp.z2Target} min Zone 2</div>
-            <span className="btn orange" style={{ marginTop: 6 }}><I d={Icon.play} size={14} fill="#0B0C0E" />Start cardio</span>
+            <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{sugg.title}</div>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>{menu.why} Or pick from {menu.options.length - 1} other options.</div>
+            <span className="btn orange" style={{ marginTop: 6 }}><I d={Icon.play} size={14} fill="#0B0C0E" />Choose today's cardio</span>
           </>}
-        </button>
+          </button>
+          {!runToday && cMin < st.cardio.dailyTarget && <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn sm grow" onClick={() => markCardioDone(d)}>Done elsewhere ✓</button>
+            <button type="button" className="btn sm grow" onClick={() => setLogOpen('cardio')}>Log an activity</button>
+          </div>}
+        </div>
       )}
 
       {kind === 'rest' && (
@@ -227,9 +238,14 @@ export default function Home() {
           <span className="btn violet sm">Start</span>
         </button>
         <div className="chips">{mob.alt.map((f) => <button key={f.id} type="button" className="chip" style={{ borderColor: '#4A4168' }} onClick={() => nav.go('yogaPlayer', { flowId: f.id })}>{f.name} · {Math.round(flowSeconds(f) / 60)}m</button>)}</div>
+        {!mob.doneToday && <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn sm grow" style={{ borderColor: '#4A4168' }} onClick={() => markYogaDone(d)}>Done elsewhere ✓</button>
+          <button type="button" className="btn sm grow" style={{ borderColor: '#4A4168' }} onClick={() => setLogOpen('yoga')}>Log my own</button>
+        </div>}
       </div>
+      <LogActivitySheet open={!!logOpen} onClose={() => setLogOpen(null)} initial={logOpen || 'cardio'} />
 
-      <div className="xs muted" style={{ textAlign: 'center' }}>Tomorrow: {tmr === 'lift' ? `Lift${kind === 'lift' ? '' : ` · ${plan.title}`}` : `Cardio · ${nr ? nr.session.title : cp.nextKind === 'intervals' ? 'intervals' : 'Zone 2'}`}</div>
+      <div className="xs muted" style={{ textAlign: 'center' }}>Tomorrow: {tmr === 'lift' ? `Lift${kind === 'lift' ? '' : ` · ${plan.title}`}` : `Cardio · ${nr ? nr.session.title : 'pick from today\'s options'}`}</div>
 
       <button type="button" className="card col" style={{ textAlign: 'left', gap: 8 }} onClick={() => nav.go('eat')}>
         <div className="between"><span className="small muted">Protein</span><span className="b num small">{Math.round(tot.p)} / {tg.p} g</span></div>

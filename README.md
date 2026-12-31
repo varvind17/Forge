@@ -11,22 +11,26 @@ A phone-first web app (PWA) that installs to your iPhone home screen, works offl
   - Five programs: Adaptive Full Body, StrongLifts 5×5, Push/Pull/Legs, Upper/Lower (PHUL) and 5/3/1 Boring But Big.
   - Gym presets with editable equipment and loadable weights: dumbbell range and step (2.5 / 5 / 10 lb) with any missing pairs crossed off, plates, kettlebells, and photos of your machines.
   - Monthly focus muscles and levels (Novice → Intermediate → Advanced).
+  - Exercise thumbnails in the workout preview, the logger and past workouts; How to shows start and finish photos. Exercises without their own photo borrow the closest built-in one.
   - Workout logger:
+    - warm-up sets: a ramp before the first lift and one lighter set before every other exercise
+    - after each set, an optional Easy / Medium / Hard rating that re-aims the remaining sets; after an exercise's last set, an overall Easy / Medium / Hard rating and a "Next time" preview (the finish screen lists next time for every exercise)
+    - lower the weight (or do fewer reps) and it's saved: the new weight carries to the remaining sets, and the next session starts from what you actually did
     - rest countdown (±15 s, skip) with soft ticks in the last 5 s, a chime and a spoken "Go, set 3", plus a workout count-up timer
     - plates to load on each side of the bar for barbell lifts
     - %1RM on each set, PR badges, how-tos, history
     - swap to a similar exercise
     - add exercises by typing or speaking ("add 3 sets of face pulls")
 - **Exercise library**: 955 exercises with written how-tos and start/end photos for most, plus any you add yourself. Any exercise, stretch or machine can take your own picture: Find image (Google Images), then paste or choose the screenshot.
-- **Cardio**: pick a plan: Aerobic base (Zone 2 + weekly 4×4), Couch to 5K, 5K → 10K, 10K → Half, Half → Marathon, Increase VO₂ max or Fat loss. Guided sessions call out each run/walk/interval segment; a week repeats if a session was too much or after a 9-day gap. Runs count toward leg strain, and marathon peak weeks trim a leg set on lift days. **Review a workout screenshot**: add an Apple Fitness summary (plus its heart-rate page) or a treadmill screen; Claude reads time, distance, pace, heart rate and calories, saves them to the session, and says whether you could have done more, got it about right, or pushed too hard, and whether you're on track for the week.
-- **Yoga & mobility**: guided flows with 30–45 s holds (optional second round of long stretches), spoken pose names, +15 s, a recovery suggestion when strain is high, and monthly mobility and balance tests.
+- **Cardio**: on the Aerobic base plan, each cardio day offers about 10 sessions to pick from (Zone 2, incline walk, machine mix, strides, long Zone 2, Norwegian 4×4, incline intervals, threshold, short and recovery), with one suggested from what the week still needs. A progress chart shows weekly Zone 2 minutes against the growing target and the weekly hard session; run plans show week-by-week progress. **Done it elsewhere?** Mark today done, or log an activity from Apple Fitness or anywhere else (cardio or yoga, minutes, effort, date). Plans: Aerobic base (Zone 2 + weekly 4×4), Couch to 5K, 5K → 10K, 10K → Half, Half → Marathon, Increase VO₂ max or Fat loss. Guided sessions call out each run/walk/interval segment; a week repeats if a session was too much or after a 9-day gap. Runs count toward leg strain, and marathon peak weeks trim a leg set on lift days. **Review a workout screenshot**: add an Apple Fitness summary (plus its heart-rate page) or a treadmill screen; Claude reads time, distance, pace, heart rate and calories, saves them to the session, and says whether you could have done more, got it about right, or pushed too hard, and whether you're on track for the week.
+- **Yoga & mobility**: mark today done or log your own session (Apple Fitness+, a class); guided flows with 30–45 s holds (optional second round of long stretches), spoken pose names, +15 s, a recovery suggestion when strain is high, and monthly mobility and balance tests.
 - **Eat**:
   - Macro rings and calories.
   - Several ways to log food: built-in foods (filtered to your diet type), your own foods, packaged-food search and barcode scan (Open Food Facts), and Claude estimates from a text description or a photo.
   - Meal ideas for your diet type.
   - Week, month and 3-month trends.
 - **Body**: strain per muscle, weekly sets compared with your target, strength change per muscle, and a weight trend with cut/maintain/bulk phases.
-- **Settings**: Claude API key and model, Dropbox sync, timers and sounds, diet type, goal and protein per kg, units, and import/export.
+- **Settings**: Claude API key and model, Dropbox sync, timers and sounds, diet type, goal and protein per kg, units, and import/export. **App version** shows the build; the home-screen app updates itself when it comes back to the screen (if you're mid-workout, run or flow, it waits and shows a Reload button).
 
 ## 1. Host it (pick one)
 

@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { useDB, put, remove, setSettings, Workout, ExLog, SetLog, getDB } from '../lib/store';
 import { exById, searchExercises, activeGym, muscleLabel, isCompound, Ex, loadOptions, roundTo, platesPerSide } from '../lib/exercises';
-import { Thumb, ImageSheet } from '../components/thumb';
+import { Thumb, ImageSheet, BigPicture } from '../components/thumb';
 import { exKey, builtinUrls, kindOf } from '../lib/images';
 import { bestE1rm, e1rm, prFor, exHistory } from '../lib/analytics';
-import { similarExercises, suggestLoad, adjustAfterSet, warmupSets, EFFORT_RIR, effortOf, Effort } from '../lib/programs';
+import { similarExercises, suggestLoad, adjustAfterSet, warmupSets, EFFORT_RIR, effortOf, Effort, previewNext, readSession } from '../lib/programs';
 import { startingShape } from '../lib/similar';
 import { I, Icon, Sheet, wDisp, wIn, unitW, fmtMin, toast, C, fmtDate, ConfirmButton } from '../components/ui';
 import { startRest, stopRest, adjustRest, getRest, onRest, keepAwake, unlockAudio } from '../lib/sound';
@@ -60,6 +60,18 @@ export default function WorkoutScreen({ id }: { id: string }) {
     const fillW = (wd === undefined || wd === '') && s.w === null ? (s.tw ?? prevW) : undefined;
     const fillR = (rd === undefined || rd === '') && s.r === null ? s.tr : undefined;
     const ns = commit(i, j, { done: true, t: Date.now(), ...(fillW !== undefined ? { w: fillW } : {}), ...(fillR !== undefined ? { r: fillR } : {}) });
+    // Lowered the weight (or raised it)? Carry it to the sets still to do, so you don't retype it.
+    const nw0 = ns.w, tw0 = s.tw;
+    if (!ns.warm && nw0 != null && tw0 != null && Math.abs(nw0 - tw0) > 1e-9) {
+      const ex2 = getDB().workouts[w.id]?.ex[i];
+      if (ex2) {
+        const later = ex2.sets.map((y, k) => (k > j && !y.done && !y.warm && y.tw === tw0 ? { ...y, tw: nw0 } : y));
+        if (later.some((y, k) => y !== ex2.sets[k])) {
+          setDrafts((d) => { const x = { ...d }; ex2.sets.forEach((_, k) => { if (k > j) delete x[dk(i, k, 'w')]; }); return x; });
+          put('workouts', { ...getDB().workouts[w.id], ex: getDB().workouts[w.id].ex.map((e2, q) => (q === i ? { ...ex2, sets: later, adj: `${nw0 < tw0 ? 'Lowered' : 'Raised'} to ${wDisp(nw0)} for the rest of the sets · noted for next time` } : e2)) });
+        }
+      }
+    }
     const pr = !ns.warm ? prFor(ex.exId, ns, w.startedAt) : null;
     if (pr) toast(pr === 'e1rm' ? '🏆 New estimated 1RM!' : '🏆 Rep PR!');
     const st = getDB().settings;
@@ -81,6 +93,13 @@ export default function WorkoutScreen({ id }: { id: string }) {
     const adj = !later || !a ? undefined : eff === 'medium' ? `Set ${ex.sets.slice(0, j + 1).filter((x) => !x.warm).length} ${label}: keep ${a.w ? `${wDisp(a.w)} × ` : ''}${a.r}` : `Set ${ex.sets.slice(0, j + 1).filter((x) => !x.warm).length} ${label} → next ${a.w ? `${wDisp(a.w)} × ` : ''}${a.r}${changed ? '' : ' (no change)'}`;
     setEx(i, { ...ex, sets, adj });
     setRateKey(null);
+  };
+  // Overall rating for an exercise: fills the sets you didn't rate, and steers next time.
+  const rateExercise = (i: number, eff: Effort) => {
+    const ex = w.ex[i];
+    const fromFeel = (y: SetLog) => y.rir === undefined || (!!ex.feel && y.rir === EFFORT_RIR[ex.feel]);
+    const sets = ex.sets.map((y) => (y.done && !y.warm && fromFeel(y) ? { ...y, rir: EFFORT_RIR[eff] } : y));
+    setEx(i, { ...ex, sets, feel: eff });
   };
   const addSet = (i: number) => { const ex = w.ex[i]; const last = [...ex.sets].reverse().find((x) => !x.warm); setEx(i, { ...ex, sets: [...ex.sets, { tw: last?.w ?? last?.tw ?? null, tr: last?.r ?? last?.tr ?? ex.repLo, w: null, r: null, done: false }] }); };
   const removeSet = (i: number) => { const ex = w.ex[i]; if (ex.sets.length > 1) setEx(i, { ...ex, sets: ex.sets.slice(0, -1) }); };
@@ -211,7 +230,11 @@ export default function WorkoutScreen({ id }: { id: string }) {
               <button type="button" className="chip" onClick={() => setHistIdx(i)}>History</button>
               {!done && <button type="button" className="chip" style={{ marginLeft: 'auto' }} aria-label="Remove exercise" onClick={() => removeEx(i)}><I d={Icon.trash} size={14} /></button>}
             </div>
-            {howOpen[i] && <p className="note" style={{ margin: 0, padding: '10px 12px', borderRadius: 12, background: 'var(--card2)' }}>{e?.i}</p>}
+            {howOpen[i] && e && <div className="col" style={{ gap: 8, padding: 10, borderRadius: 12, background: 'var(--card2)' }}>
+              <BigPicture k={exKey(e.id)} builtins={builtinUrls(e.id)} height={140} onEdit={() => setPicIdx(i)} />
+              {builtinUrls(e.id).length > 1 && <div className="between xs dim" style={{ marginTop: -4 }}><span>Start</span><span>Finish</span></div>}
+              <p className="note" style={{ margin: 0 }}>{e.i}</p>
+            </div>}
             {ex.note && <div className="xs" style={{ color: C.lime }}>{ex.note}</div>}
             <div className="xs muted">{ex.sets.some((s) => s.warm) ? `${ex.sets.filter((s) => s.warm).length} warm-up${ex.sets.filter((s) => s.warm).length > 1 ? 's' : ''} + ` : ''}{ex.sets.filter((s) => !s.warm).length} × {ex.repLo === ex.repHi ? ex.repLo : `${ex.repLo}–${ex.repHi}`} · stop with 1–2 reps left · rest {fmtMin(ex.rest)}</div>
             {ex.adj && <div className="xs" style={{ color: C.lime }}>{ex.adj}</div>}
@@ -231,7 +254,8 @@ export default function WorkoutScreen({ id }: { id: string }) {
               const eff = s.warm ? null : effortOf(s.rir);
               const lastDone = ex.sets.reduce((a, y, k) => (y.done && !y.warm ? k : a), -1);
               const rk = `${i}-${j}`;
-              const askEffort = !done && s.done && !s.warm && (rateKey === rk || (s.rir === undefined && j === lastDone && rateKey === null));
+              const lastWorking = ex.sets.reduce((a, y, k) => (!y.warm ? k : a), -1);
+              const askEffort = !done && s.done && !s.warm && (rateKey === rk || (s.rir === undefined && j === lastDone && j !== lastWorking && !ex.feel && rateKey === null));
               const setNo = ex.sets.slice(0, j + 1).filter((x) => !x.warm).length;
               return (
                 <React.Fragment key={j}>
@@ -263,6 +287,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
                 </React.Fragment>
               );
             })}
+            <ExerciseWrap ex={ex} done={done} programId={w.programId} g={g} onRate={(k) => rateExercise(i, k)} />
             {!done && <div className="row"><button type="button" className="btn sm" onClick={() => addSet(i)}>+ Set</button><button type="button" className="btn sm" onClick={() => removeSet(i)}>− Set</button></div>}
           </section>
         );
@@ -321,6 +346,7 @@ export default function WorkoutScreen({ id }: { id: string }) {
           <Stat l="Time" v={fmtMin(elapsed)} /><Stat l="Sets" v={`${doneSets}/${totalSets}`} /><Stat l="PRs" v={String(prs)} />
         </div>
         {doneSets < totalSets && <div className="xs muted">Unfinished sets are dropped.</div>}
+        <NextTimeList w={w} g={g} />
         <button type="button" className="btn primary lg" onClick={finish}>Save workout</button>
         <button type="button" className="btn" onClick={() => setFinishOpen(false)}>Keep going</button>
       </Sheet>
@@ -328,3 +354,49 @@ export default function WorkoutScreen({ id }: { id: string }) {
   );
 }
 const Stat = ({ l, v }: { l: string; v: string }) => <div style={{ background: 'var(--card2)', borderRadius: 12, padding: '10px 12px' }}><div className="xs muted">{l}</div><div className="b num" style={{ fontSize: 18 }}>{v}</div></div>;
+
+const FEEL_LABEL: Record<Effort, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+// After an exercise's working sets: rate it Easy / Medium / Hard, and see what next time will ask for.
+function ExerciseWrap({ ex, done, programId, g, onRate }: { ex: ExLog; done: boolean; programId: string; g: ReturnType<typeof activeGym>; onRate: (e: Effort) => void }) {
+  const working = ex.sets.filter((s) => !s.warm);
+  const doneW = working.filter((s) => s.done);
+  if (!doneW.length) return null;
+  const allDone = doneW.length === working.length;
+  const rs = readSession(doneW);
+  const nx = previewNext(ex, programId, g);
+  const e = exById(ex.exId);
+  const changed = rs.cutW || rs.shortR;
+  return (
+    <div className="col" style={{ gap: 8, padding: '10px 12px', borderRadius: 12, background: 'var(--card2)', border: allDone && !ex.feel && !done ? '1px solid #6F8A35' : '1px solid transparent' }}>
+      {(allDone || ex.feel) && <>
+        <div className="xs" style={{ color: ex.feel ? 'var(--muted)' : C.lime, fontWeight: 600 }}>{ex.feel ? `${e?.n || 'Exercise'} felt ${FEEL_LABEL[ex.feel].toLowerCase()}` : `How did ${e?.n || 'this'} feel overall?`}</div>
+        <div className="effort-btns" role="group" aria-label="Overall effort for this exercise">
+          {(['easy', 'medium', 'hard'] as Effort[]).map((k) => (
+            <button key={k} type="button" disabled={done && !!ex.feel && ex.feel !== k} className={'effort-btn ' + k + (ex.feel === k ? ' on' : '')} onClick={() => onRate(k)}>
+              <b>{FEEL_LABEL[k]}</b><span>{{ easy: '3+ reps left', medium: '1–2 left', hard: 'nothing left' }[k]}</span>
+            </button>
+          ))}
+        </div>
+      </>}
+      {changed && <div className="xs" style={{ color: C.amber }}>{rs.cutW ? `Lowered ${wDisp(rs.fromW)} → ${wDisp(rs.workW)}` : 'Fewer reps than planned'} · saved for next time</div>}
+      {nx && <div className="small"><span className="muted">Next time: </span><b className="num">{nx.w ? `${wDisp(nx.w)} × ${nx.r}` : `${nx.r} reps`}</b>{nx.note ? <span className="xs muted"> · {nx.note}</span> : null}</div>}
+    </div>
+  );
+}
+
+// Finish sheet: the changes each exercise will get next time.
+function NextTimeList({ w, g }: { w: Workout; g: ReturnType<typeof activeGym> }) {
+  const rows = w.ex.map((ex) => ({ ex, nx: previewNext(ex, w.programId, g), e: exById(ex.exId) })).filter((x) => x.nx && x.e);
+  if (!rows.length) return null;
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div className="label" style={{ fontSize: 11 }}>Next time</div>
+      {rows.map(({ ex, nx, e }, k) => (
+        <div key={k} className="between small" style={{ gap: 8 }}>
+          <span className="grow" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e!.n}{ex.feel ? <span className={'effort-tag ' + ex.feel} style={{ marginLeft: 6 }}>{FEEL_LABEL[ex.feel]}</span> : null}</span>
+          <b className="num">{nx!.w ? `${wDisp(nx!.w)} × ${nx!.r}` : `${nx!.r} reps`}</b>
+        </div>
+      ))}
+    </div>
+  );
+}

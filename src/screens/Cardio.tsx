@@ -5,13 +5,13 @@ import { hasKey } from '../lib/claude';
 import { readAndReview, shrinkForAI, fmtPace, Shot } from '../lib/workoutReview';
 import { cardioPlan, maxHr } from '../lib/daily';
 import { RUN_PLANS, runPlan, planState, storedWeek, Seg, Session, segMinutes, SEG_LABEL, segHint } from '../lib/runplans';
-import { Back, I, Icon, Bar, fmtMin, toast, C, fmtDate, Chips, Stepper, Sheet } from '../components/ui';
+import { Back, I, Icon, Bar, fmtMin, toast, C, fmtDate, Stepper, Sheet } from '../components/ui';
+import { cardioOptions, baseProgress, runProgress, CardioOption, BASE_4X4 } from '../lib/cardioMenu';
+import { LogActivitySheet, markCardioDone } from '../components/logActivity';
 import { keepAwake, unlockAudio, countdownCue, chime, doneTone, say, spokenTime } from '../lib/sound';
 
 const MODES = ['Run', 'Treadmill', 'Incline walk', 'Walk', 'Bike', 'Row', 'Elliptical', 'Stairs', 'Swim', 'Other'];
-// Base plan's 4×4 session as timer segments.
-const BASE_4X4: Seg[] = [{ k: 'warm', s: 300 }, ...[1, 2, 3, 4].flatMap((k) => [{ k: 'hard', s: 240 } as Seg, ...(k < 4 ? [{ k: 'recover', s: 180 } as Seg] : [])]), { k: 'cool', s: 300 }];
-type Live = { startedAt: number; kind: 'z2' | 'intervals'; mode: string; pausedMs: number; pausedAt?: number; shift?: number; segs?: Seg[]; title?: string; plan?: string; pw?: number; pd?: number; target?: number };
+type Live = { startedAt: number; kind: 'z2' | 'intervals'; mode: string; pausedMs: number; pausedAt?: number; shift?: number; segs?: Seg[]; title?: string; plan?: string; pw?: number; pd?: number; target?: number; opt?: string };
 const DIST_RE = /^\d*\.?\d*$/;
 
 // Where the timer is within a list of segments. Open-ended segments (s = 0) count up until you finish.
@@ -50,14 +50,16 @@ export default function CardioScreen() {
   const [pick, setPick] = useState<number | null>(null);
   const day = pick ?? ps?.next ?? 0;
   const sess = ps ? ps.sessions[day] : null;
-  const [mode, setMode] = useState(rp && !['vo2', 'fatloss'].includes(rp.id) ? 'Run' : 'Incline walk');
-  const [kind, setKind] = useState<'z2' | 'intervals'>(p.nextKind as any);
+  const menu = cardioOptions();
+  const [mode, setMode] = useState(rp && !['vo2', 'fatloss'].includes(rp.id) ? 'Run' : rp ? 'Incline walk' : menu.options.find((o) => o.id === menu.suggested)?.modes[0] || 'Treadmill');
+  const [optId, setOptId] = useState<string>(menu.suggested);
+  const opt = menu.options.find((o) => o.id === optId) || menu.options[0];
+  const [logOpen, setLogOpen] = useState(false);
   const [live, setLive] = useState<Live | null>(() => { try { return JSON.parse(localStorage.getItem('forge.cardio') || 'null'); } catch { return null; } });
   const [, tick] = useState(0);
-  const [manual, setManual] = useState({ minutes: '', hr: '', kind: 'z2' as 'z2' | 'intervals' | 'other', date: today() });
   const [plansOpen, setPlansOpen] = useState(false);
   const [why, setWhy] = useState(false);
-  const [fin, setFin] = useState<null | { minutes: string; dist: string; feel: Feel | null; fromTimer: boolean }>(null);
+  const [fin, setFin] = useState<null | { minutes: string; dist: string; feel: Feel | null; fromTimer: boolean; opt?: CardioOption }>(null);
   const shotInput = useRef<HTMLInputElement>(null);
   const [shotBusy, setShotBusy] = useState(false);
   const [shotRes, setShotRes] = useState<null | { shot: Shot; review: Review; attach: string; feel: Feel | null }>(null);
@@ -97,28 +99,25 @@ export default function CardioScreen() {
 
   const begin = (l: Omit<Live, 'startedAt' | 'pausedMs'>) => { unlockAudio(); lastPhase.current = -2; lastSec.current = -1; halfSaid.current = -1; targetSaid.current = false; saveLive({ ...l, startedAt: Date.now(), pausedMs: 0 }); };
   const startPlan = () => sess && ps && begin({ kind: sess.kind, mode, segs: sess.segs, title: sess.title, plan: ps.plan.id, pw: storedWeek(ps), pd: day });
-  const startBase = () => begin({ kind, mode, segs: kind === 'intervals' ? BASE_4X4 : undefined, title: kind === 'intervals' ? '4 × 4 intervals' : 'Zone 2', target: kind === 'z2' ? p.nextMinutes || st.cardio.dailyTarget : undefined });
+  const startOption = (o: CardioOption, md = mode) => begin({ kind: o.kind, mode: md, segs: o.segs, title: o.title.split(' · ')[0], target: o.segs ? undefined : o.minutes, opt: o.id });
+  const chooseOpt = (o: CardioOption) => { setOptId(o.id); if (!o.modes.includes(mode)) setMode(o.modes[0]); };
   const pause = () => { if (!live) return; saveLive(live.pausedAt ? { ...live, pausedMs: live.pausedMs + (Date.now() - live.pausedAt), pausedAt: undefined } : { ...live, pausedAt: Date.now() }); };
   const skipSeg = () => { if (live && ph && ph.left) saveLive({ ...live, shift: (live.shift || 0) + ph.left }); };
-  const openFinish = (fromTimer: boolean) => setFin({ minutes: String(fromTimer ? Math.max(1, Math.round(elapsed / 60)) : sess ? segMinutes(sess.segs) || 30 : 30), dist: '', feel: null, fromTimer });
+  const openFinish = (fromTimer: boolean, o?: CardioOption) => setFin({ minutes: String(fromTimer ? Math.max(1, Math.round(elapsed / 60)) : o ? o.minutes : sess ? segMinutes(sess.segs) || 30 : 30), dist: '', feel: null, fromTimer, opt: o });
   const saveFinish = () => {
     if (!fin) return;
     const minutes = parseInt(fin.minutes, 10);
     if (!(minutes > 0)) { toast('Enter the minutes'); return; }
     const dist = parseFloat(fin.dist);
     const src = fin.fromTimer && live ? live : null;
-    const planned = src ? (src.plan ? { plan: src.plan, pw: src.pw, pd: src.pd, title: src.title } : {}) : ps && sess ? { plan: ps.plan.id, pw: storedWeek(ps), pd: day, title: sess.title } : {};
-    put('cardio', { id: uid('c'), u: 0, date: today(), kind: src ? src.kind : sess?.kind || 'z2', mode: src ? src.mode : mode, minutes, ...planned, ...(fin.feel ? { feel: fin.feel } : {}), ...(dist > 0 ? { dist: st.dist === 'km' ? dist : dist * 1.609344 } : {}) });
+    const planned = src ? (src.plan ? { plan: src.plan, pw: src.pw, pd: src.pd, title: src.title } : src.opt ? { opt: src.opt, title: src.title } : {})
+      : fin.opt ? { opt: fin.opt.id, title: fin.opt.title.split(' · ')[0] } : ps && sess ? { plan: ps.plan.id, pw: storedWeek(ps), pd: day, title: sess.title } : {};
+    put('cardio', { id: uid('c'), u: 0, date: today(), kind: src ? src.kind : fin.opt ? fin.opt.kind : sess?.kind || 'z2', mode: src ? src.mode : mode, minutes, ...planned, ...(fin.feel ? { feel: fin.feel } : {}), ...(dist > 0 ? { dist: st.dist === 'km' ? dist : dist * 1.609344 } : {}) });
     if (src) { saveLive(null); keepAwake(false); }
     setFin(null); setPick(null);
     toast(fin.feel === 'hard' ? 'Logged · this week will repeat' : `Logged ${minutes} min · +50 XP`);
   };
   const choosePlan = (id: string) => { setSettings({ cardio: { ...st.cardio, plan: id, planStart: today() } }); setPlansOpen(false); setPick(null); toast(`Started ${runPlan(id)?.name || 'Aerobic base plan'}`); };
-  const logManual = () => {
-    const mm = parseInt(manual.minutes, 10); if (!(mm > 0)) return;
-    put('cardio', { id: uid('c'), u: 0, date: manual.date, kind: manual.kind, mode, minutes: mm, avgHr: manual.hr ? +manual.hr : undefined });
-    setManual({ ...manual, minutes: '', hr: '' }); toast('Logged');
-  };
   // ---------- workout screenshot → stats + review ----------
   const sameDay = (d: string) => list('cardio').filter((c) => c.date === d).sort((a, b) => b.u - a.u);
   const pickTarget = (d: string): Cardio | null => sameDay(d).find((c) => !c.src) || null;
@@ -215,14 +214,7 @@ export default function CardioScreen() {
           </>}
         </section>
       ) : (
-        <section className="card col" style={{ borderColor: '#5A3A28', background: '#1E1611', gap: 12 }}>
-          <div className="label" style={{ color: C.orange }}>Next session</div>
-          <div className="seg"><button type="button" className={kind === 'z2' ? 'on' : ''} onClick={() => setKind('z2')}>Zone 2</button><button type="button" className={kind === 'intervals' ? 'on' : ''} onClick={() => setKind('intervals')}>Intervals</button></div>
-          <div className="display" style={{ fontSize: 22, fontWeight: 600 }}>{kind === 'z2' ? `${p.nextMinutes || 30} min, steady and easy` : '4 × 4 min hard, 3 min easy'}</div>
-          <div className="small muted" style={{ lineHeight: 1.4 }}>{kind === 'z2' ? (p.z2Hr ? `Keep heart rate ${p.z2Hr[0]}–${p.z2Hr[1]} bpm (60–70% of max). ` : 'Conversational pace: you can speak in full sentences. ') + 'Most of your cardio should feel like this.' : `Norwegian 4×4: ${p.hardHr ? `${p.hardHr[0]}–${p.hardHr[1]} bpm (85–95% of max)` : 'hard enough that you can only say a few words'} on each hard bout. About 38 minutes with warm-up and cool-down.`}</div>
-          <div className="chips">{MODES.slice(0, 7).map((m) => <button key={m} type="button" className={'chip' + (mode === m ? ' on' : '')} onClick={() => setMode(m)}>{m}</button>)}</div>
-          <button type="button" className="btn orange lg" onClick={startBase}><I d={Icon.play} size={14} fill="#0B0C0E" />Start session</button>
-        </section>
+        <OptionsCard menu={menu} opt={opt} mode={mode} setMode={setMode} onPick={chooseOpt} onStart={() => startOption(opt)} onLog={() => openFinish(false, opt)} />
       )}
 
       <section className="card col">
@@ -231,22 +223,23 @@ export default function CardioScreen() {
           {why && <p className="note" style={{ margin: 0 }}>{rp.why}</p>}</>}
       </section>
 
-      {!rp && <section className="card col">
-        <span className="b">This week</span>
-        <div><div className="between small" style={{ marginBottom: 6 }}><span>Easy Zone 2</span><span className="num"><b>{p.z2Done}</b> / {p.z2Target} min</span></div><Bar v={p.z2Done / p.z2Target} color={C.orange} track={C.orangeT} h={10} /></div>
-        {p.intervalTarget > 0 && <div><div className="between small" style={{ marginBottom: 6 }}><span>Hard intervals</span><span className="num"><b>{p.intervalsDone}</b> / {p.intervalTarget}</span></div><Bar v={p.intervalsDone / p.intervalTarget} color={C.orange} track={C.orangeT} h={10} /></div>}
-        <div className="xs muted" style={{ lineHeight: 1.45 }}>Weekly Zone 2 minutes start at {st.cardio.startMinutes} and grow about 10% a week up to {st.cardio.capMinutes}; one interval session a week starts in week 3. Mostly easy, a little hard.</div>
-      </section>}
-      <section className="card col">
-        <span className="b">Log other cardio</span>
-        <div className="grid3">
-          <label className="col" style={{ gap: 4 }}><span className="xs muted">Minutes</span><input className="input" inputMode="numeric" value={manual.minutes} onChange={(e) => setManual({ ...manual, minutes: e.target.value })} /></label>
-          <label className="col" style={{ gap: 4 }}><span className="xs muted">Avg HR</span><input className="input" inputMode="numeric" placeholder="opt." value={manual.hr} onChange={(e) => setManual({ ...manual, hr: e.target.value })} /></label>
-          <label className="col" style={{ gap: 4 }}><span className="xs muted">Date</span><input className="input" type="date" max={today()} value={manual.date} onChange={(e) => setManual({ ...manual, date: e.target.value })} style={{ padding: '0 6px' }} /></label>
+      {!live && (rp ? <RunProgressCard /> : <BaseProgressCard />)}
+      {!live && rp && ps && !ps.finished && <details className="card col" style={{ gap: 8 }}>
+        <summary className="b" style={{ cursor: 'pointer' }}>Not running today? Other options</summary>
+        <div className="xs muted" style={{ lineHeight: 1.45, marginTop: 6 }}>Cross-training on another machine. It counts toward your cardio minutes but doesn't move the run plan on.</div>
+        {menu.options.filter((o) => ['z2', 'incline', 'mix', 'recovery', 'quick'].includes(o.id)).map((o) => (
+          <button key={o.id} type="button" className="listrow" onClick={() => startOption(o, o.modes[0])}>
+            <div className="grow"><div className="small">{o.title}</div><div className="xs muted">{o.blurb}</div></div><span className="chev">›</span>
+          </button>))}
+      </details>}
+      <section className="card col" style={{ gap: 8 }}>
+        <div><div className="b">Did cardio somewhere else?</div><div className="xs muted" style={{ lineHeight: 1.4 }}>Apple Fitness, a class, a run outside: log it, or just mark today done.</div></div>
+        <div className="grid2">
+          <button type="button" className="btn" disabled={list('cardio').some((c) => c.date === today() && c.title === 'Cardio · marked done')} onClick={() => markCardioDone()}>Mark today done</button>
+          <button type="button" className="btn white" onClick={() => setLogOpen(true)}>Log an activity</button>
         </div>
-        <Chips value={manual.kind} onChange={(v) => setManual({ ...manual, kind: v })} options={[['z2', 'Zone 2'], ['intervals', 'Intervals'], ['other', 'Other']]} />
-        <button type="button" className="btn white" onClick={logManual}>Log {mode.toLowerCase()}</button>
       </section>
+      <LogActivitySheet open={logOpen} onClose={() => setLogOpen(false)} initial="cardio" />
       <section className="card col">
         <span className="b">Plan settings</span>
         {!rp && <>
@@ -342,5 +335,90 @@ function ReviewBody({ r }: { r: Review }) {
       {r.next && <div className="xs" style={{ lineHeight: 1.45 }}><b>Next time:</b> {r.next}</div>}
       {r.target && <div className="xs" style={{ lineHeight: 1.45 }}><b>On track:</b> {r.target}</div>}
     </div>
+  );
+}
+
+// Aerobic base: several ways to do today's session, one suggested.
+function OptionsCard({ menu, opt, mode, setMode, onPick, onStart, onLog }: { menu: ReturnType<typeof cardioOptions>; opt: CardioOption; mode: string; setMode: (m: string) => void; onPick: (o: CardioOption) => void; onStart: () => void; onLog: () => void }) {
+  const [all, setAll] = useState(false);
+  const sugg = menu.options.find((o) => o.id === menu.suggested)!;
+  const easy = menu.options.filter((o) => !o.hard && o.id !== sugg.id), hard = menu.options.filter((o) => o.hard && o.id !== sugg.id);
+  const row = (o: CardioOption) => (
+    <button key={o.id} type="button" className="listrow" aria-pressed={o.id === opt.id} onClick={() => onPick(o)} style={{ borderTopColor: '#3A2A20', alignItems: 'flex-start' }}>
+      <span style={{ width: 20, height: 20, marginTop: 2, borderRadius: 10, flex: 'none', border: `2px solid ${o.id === opt.id ? C.orange : '#5A3A28'}`, background: o.id === opt.id ? C.orange : 'transparent' }} />
+      <div className="grow"><div className="small" style={{ fontWeight: o.id === opt.id ? 700 : 500 }}>{o.title}{o.hard && <span className="xs b" style={{ color: C.orange, marginLeft: 6 }}>HARD</span>}</div>
+        {o.id === opt.id && <div className="xs muted" style={{ lineHeight: 1.4, marginTop: 2 }}>{o.blurb}</div>}</div>
+    </button>);
+  return (
+    <section className="card col" style={{ borderColor: '#5A3A28', background: '#1E1611', gap: 10 }}>
+      <div className="label" style={{ color: C.orange }}>Today · pick a session</div>
+      <button type="button" className="col" style={{ gap: 4, textAlign: 'left', background: opt.id === sugg.id ? '#2A1D15' : 'transparent', border: `1px solid ${opt.id === sugg.id ? C.orange : '#3A2A20'}`, borderRadius: 14, padding: '10px 12px', color: 'inherit' }} onClick={() => onPick(sugg)}>
+        <span className="xs b" style={{ color: C.orange, letterSpacing: '.06em' }}>SUGGESTED{sugg.hard ? ' · HARD' : ''}</span>
+        <span className="display" style={{ fontSize: 20, fontWeight: 600 }}>{sugg.title}</span>
+        <span className="xs muted" style={{ lineHeight: 1.4 }}>{menu.why} {sugg.blurb}</span>
+      </button>
+      <div className="col" style={{ gap: 0 }}>
+        <span className="label" style={{ fontSize: 11 }}>Easy · counts toward Zone 2</span>
+        {(all ? easy : easy.slice(0, 3)).map(row)}
+        <span className="label" style={{ fontSize: 11, marginTop: 8 }}>Hard · {menu.hardLocked ? 'the plan adds one a week from week 3' : `${menu.plan.intervalsDone} of ${menu.plan.intervalTarget} this week`}</span>
+        {(all ? hard : hard.slice(0, menu.hardLocked ? 1 : 2)).map(row)}
+        {!all && <button type="button" className="xs" style={{ background: 'none', border: 0, padding: '8px 0 0', color: C.orange, textAlign: 'left' }} onClick={() => setAll(true)}>Show all {menu.options.length} options</button>}
+      </div>
+      <div className="chips">{opt.modes.concat(MODES.filter((m) => !opt.modes.includes(m)).slice(0, Math.max(0, 6 - opt.modes.length))).map((m) => <button key={m} type="button" className={'chip' + (mode === m ? ' on' : '')} onClick={() => setMode(m)}>{m}</button>)}</div>
+      <button type="button" className="btn orange lg" onClick={onStart}><I d={Icon.play} size={14} fill="#0B0C0E" />Start · {opt.title.split(' · ')[0]}</button>
+      <button type="button" className="btn sm" onClick={onLog}>Log it without the timer</button>
+    </section>
+  );
+}
+
+// Aerobic base: weekly Zone 2 minutes against the growing target, and the hard sessions.
+function BaseProgressCard() {
+  const bp = baseProgress();
+  const max = Math.max(...bp.weeks.map((w) => Math.max(w.target, w.z2)), 1);
+  const now = bp.weeks.find((w) => w.state === 'now')!;
+  return (
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="between"><span className="b">Plan progress</span><span className="xs muted">Week {bp.weekNo}{bp.weekNo < bp.capWeek ? ` · full ${bp.cap} min/wk from week ${bp.capWeek}` : ' · at full volume'}</span></div>
+      <div role="img" aria-label={`Zone 2 minutes per week against target. This week ${now.z2} of ${now.target}.`} style={{ display: 'grid', gridTemplateColumns: `repeat(${bp.weeks.length}, 1fr)`, gap: 6, alignItems: 'end', height: 120 }}>
+        {bp.weeks.map((w) => (
+          <div key={w.ws} className="col" style={{ gap: 3, alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
+            <div style={{ position: 'relative', width: '100%', height: `${(w.target / max) * 92}%`, borderRadius: 6, border: `1.5px dashed ${w.state === 'next' ? '#4A3A30' : '#6A4A38'}` }}>
+              <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: `${Math.min(100, (w.z2 / Math.max(1, w.target)) * 100)}%`, borderRadius: 5, background: w.z2 >= w.target ? C.orange : w.state === 'now' ? '#C46A3A' : '#8A5A40' }} />
+            </div>
+            <span className="xs" style={{ color: w.hardTarget ? (w.hard >= w.hardTarget ? C.orange : w.state === 'next' ? '#4A3A30' : '#6B717C') : 'transparent', lineHeight: 1 }}>{w.hard >= w.hardTarget && w.hardTarget ? '◆' : '◇'}</span>
+            <span className="xs" style={{ color: w.state === 'now' ? 'var(--text)' : 'var(--dim)', fontWeight: w.state === 'now' ? 700 : 400 }}>{w.no}</span>
+          </div>
+        ))}
+      </div>
+      <div><div className="between small" style={{ marginBottom: 6 }}><span>This week · Zone 2</span><span className="num"><b>{now.z2}</b> / {now.target} min</span></div><Bar v={now.z2 / Math.max(1, now.target)} color={C.orange} track={C.orangeT} h={10} /></div>
+      {now.hardTarget > 0 && <div className="between small"><span>Hard session</span><span className="num"><b>{now.hard}</b> / {now.hardTarget}</span></div>}
+      <div className="grid3">
+        <div className="col" style={{ gap: 2 }}><span className="xs muted">Weeks on target</span><b className="num">{bp.hit} / {bp.pastCount}</b></div>
+        <div className="col" style={{ gap: 2 }}><span className="xs muted">Since start</span><b className="num">{Math.round(bp.total / 60 * 10) / 10} h</b></div>
+        <div className="col" style={{ gap: 2 }}><span className="xs muted">Next week</span><b className="num">{bp.weeks.find((w) => w.state === 'next')?.target ?? bp.cap} min</b></div>
+      </div>
+      <div className="xs muted" style={{ lineHeight: 1.45 }}>Bars: Zone 2 minutes vs the dashed weekly target, which grows about 10% a week. ◆ = that week's hard session done. Mostly easy, a little hard.</div>
+    </section>
+  );
+}
+
+// Run plans: where you are in the plan, week by week.
+function RunProgressCard() {
+  const rp = runProgress();
+  if (!rp) return null;
+  return (
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="between"><span className="b">Plan progress</span><span className="small num"><b>{Math.round(rp.pct * 100)}%</b> <span className="muted">· week {rp.ps.weekNo} of {rp.plan.weeks}</span></span></div>
+      <Bar v={rp.pct} color={C.orange} track={C.orangeT} h={10} />
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(rp.plan.weeks, 9)}, 1fr)`, gap: 6 }}>
+        {rp.weeks.map((w) => (
+          <div key={w.no} className="col" style={{ gap: 2, alignItems: 'center', padding: '6px 0', borderRadius: 10, background: w.state === 'now' ? '#2A1D15' : 'var(--card2)', border: `1px solid ${w.state === 'now' ? C.orange : 'transparent'}` }}>
+            <span className="xs" style={{ color: w.state === 'done' ? C.orange : w.state === 'now' ? 'var(--text)' : 'var(--dim)', fontWeight: 700 }}>{w.state === 'done' ? '✓' : `W${w.no}`}</span>
+            <span className="xs muted num">{w.state === 'now' ? `${w.done}/${w.of}` : `${w.long}m`}</span>
+          </div>
+        ))}
+      </div>
+      <div className="xs muted" style={{ lineHeight: 1.45 }}>{rp.sessionsDone} plan sessions logged{rp.ps.block ? ` · block ${rp.ps.block + 1}` : ''}. Each week shows its longest session; a week moves on once its key sessions are done.</div>
+    </section>
   );
 }

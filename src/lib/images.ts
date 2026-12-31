@@ -4,7 +4,8 @@
 // and synced as its own file in Dropbox (/images), so forge-data.json stays small.
 import { useEffect, useState } from 'react';
 import { getDB, put, remove, list } from './store';
-import { exById, Ex } from './exercises';
+import { exById, Ex, allExercises } from './exercises';
+import { patternOf } from './similar';
 export const kindOf = (e: Ex) => (e.c === 'stretching' || e.c === 'yoga' ? 'stretch' : 'exercise') as 'stretch' | 'exercise';
 
 const SRC = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
@@ -14,8 +15,34 @@ const recId = (key: string) => 'img_' + key.replace(/[^a-z0-9]+/gi, '_').toLower
 
 export function builtinUrls(exId: string): string[] {
   const e = exById(exId);
-  if (!e || !e.img) return [];
-  return Array.from({ length: Math.min(2, e.img) }, (_, i) => `${SRC}${encodeURIComponent(e.id)}/${i}.jpg`);
+  if (!e) return [];
+  const src = e.img ? e : lookalike(e);
+  if (!src || !src.img) return [];
+  return Array.from({ length: Math.min(2, src.img) }, (_, i) => `${SRC}${encodeURIComponent(src.id)}/${i}.jpg`);
+}
+
+// Exercises without their own photo (ones written for Forge, or added from GRAVL) borrow the photo of the
+// closest built-in exercise: same movement pattern, then same main muscle and equipment, then shared words.
+const lookCache = new Map<string, Ex | null>();
+const words = (n: string) => new Set(n.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['with', 'the', 'and'].includes(w)));
+function lookalike(e: Ex): Ex | null {
+  if (lookCache.has(e.id)) return lookCache.get(e.id)!;
+  let best: Ex | null = null;
+  if (e.c !== 'stretching' && e.c !== 'yoga') {
+    const pat = patternOf(e), wd = words(e.n);
+    let bs = 0;
+    for (const x of allExercises()) {
+      if (!x.img || x.id === e.id || x.custom) continue;
+      const shared = [...words(x.n)].filter((w) => wd.has(w)).length;
+      const samePat = pat !== 'other' && patternOf(x) === pat;
+      if (!samePat && shared < 2) continue;
+      const sc = (samePat ? 4 : 0) + (x.p[0] === e.p[0] ? 2 : 0) + (x.eq === e.eq ? 1.5 : 0) + shared * 1.2 - x.lv * 0.2;
+      if (sc > bs) { bs = sc; best = x; }
+    }
+    if (bs < 5) best = null;
+  }
+  lookCache.set(e.id, best);
+  return best;
 }
 
 // ---------- IndexedDB ----------

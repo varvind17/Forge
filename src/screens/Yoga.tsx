@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNav } from '../nav';
-import { useDB, put, uid, today, list, getDB } from '../lib/store';
+import { useDB, put, uid, today, list, getDB, remove } from '../lib/store';
 import { FLOWS, flowSeconds, flowSteps, TESTS, PREP } from '../data/yoga';
 import { exById, muscleLabel } from '../lib/exercises';
 import { yogaSuggestion } from '../lib/daily';
@@ -8,6 +8,8 @@ import { I, Icon, Back, Sheet, fmtMin, toast, C, fmtDate, ListRow } from '../com
 import { keepAwake, unlockAudio, countdownCue, chime, goTone, doneTone, say, spokenTime } from '../lib/sound';
 import { BigPicture, ImageSheet } from '../components/thumb';
 import { exKey, builtinUrls, userImage } from '../lib/images';
+import { LogActivitySheet, markYogaDone } from '../components/logActivity';
+import { yogaMinutes } from '../lib/daily';
 
 export default function Yoga() {
   const nav = useNav();
@@ -15,6 +17,8 @@ export default function Yoga() {
   const ys = yogaSuggestion();
   const [testOpen, setTestOpen] = useState<string | null>(null);
   const [l, setL] = useState(''); const [r, setR] = useState('');
+  const [logOpen, setLogOpen] = useState(false);
+  const doneToday = yogaMinutes(today());
   const sessions = list('yoga').sort((a, b) => b.u - a.u).slice(0, 5);
   const tests = list('tests');
   const latest = (id: string) => tests.filter((t) => t.test === id).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -36,6 +40,14 @@ export default function Yoga() {
         <div className="chips">{sugg.tags.map((t) => <span key={t} className="tag" style={{ background: '#2A2340', color: '#E4DEFA' }}>{t}</span>)}</div>
         <button type="button" className="btn violet lg" onClick={() => nav.go('yogaPlayer', { flowId: sugg.id })}>Start flow</button>
       </section>
+      <section className="card col" style={{ gap: 8 }}>
+        <div><div className="b">Did yoga somewhere else?</div><div className="xs muted" style={{ lineHeight: 1.4 }}>Apple Fitness+, a class, your own stretching. {doneToday ? `${doneToday} min logged today.` : 'Log it, or just mark today done.'}</div></div>
+        <div className="grid2">
+          <button type="button" className="btn" disabled={list('yoga').some((y) => y.date === today() && y.flowId === 'manual' && y.name.endsWith('marked done'))} onClick={() => markYogaDone()}>Mark today done</button>
+          <button type="button" className="btn white" onClick={() => setLogOpen(true)}>Log my own session</button>
+        </div>
+      </section>
+      <LogActivitySheet open={logOpen} onClose={() => setLogOpen(false)} initial="yoga" />
       <section className="col" style={{ gap: 0 }}>
         <span className="label" style={{ marginBottom: 4 }}>All flows</span>
         {FLOWS.map((f) => <ListRow key={f.id} title={f.name} sub={f.tags.join(' · ')} value={`${Math.round(flowSeconds(f) / 60)} min`} onClick={() => nav.go('yogaPlayer', { flowId: f.id })} />)}
@@ -52,7 +64,7 @@ export default function Yoga() {
             value={last ? val(last) : ''} onClick={() => setTestOpen(t.id)} />;
         })}
       </section>
-      {sessions.length > 0 && <section className="col" style={{ gap: 0 }}><span className="label">Recent sessions</span>{sessions.map((s) => <ListRow key={s.id} title={s.name} value={`${s.minutes} min`} sub={fmtDate(s.date)} />)}</section>}
+      {sessions.length > 0 && <section className="col" style={{ gap: 0 }}><span className="label">Recent sessions</span>{sessions.map((s) => <div key={s.id} className="listrow"><div className="grow"><div>{s.name}</div><div className="xs muted">{fmtDate(s.date)}{s.elsewhere ? ' · logged' : ''}</div></div><span className="small b">{s.minutes} min</span><button type="button" className="btn sm" aria-label={`Delete ${s.name}`} onClick={() => remove('yoga', s.id)}><I d={Icon.trash} size={14} /></button></div>)}</section>}
       <Sheet open={!!testOpen} onClose={() => setTestOpen(null)} label="Log a test">
         {testOpen && (() => { const t = TESTS.find((x) => x.id === testOpen)!; return <>
           <div className="b">{t.name}</div><div className="note">{t.how}</div>

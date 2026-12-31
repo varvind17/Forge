@@ -106,3 +106,5 @@ select.input { background: var(--card2); }
 .effort-btn.on { border-color: var(--text); }
 .effort-tag { font-size: 10px; font-weight: 700; border: 0; border-radius: 6px; padding: 2px 5px; }
 .effort-tag.easy { background: #1C3027; color: #7FD6A8; } .effort-tag.medium { background: #2C3519; color: #C6F36B; } .effort-tag.hard { background: #3A2418; color: #FF8A4C; }
+.updatebar { position: fixed; left: 12px; right: 12px; top: calc(8px + var(--safe-t, env(safe-area-inset-top))); z-index: 60; padding: 12px 14px; border-radius: 14px; border: 1px solid #6F8A35; background: #20241A; color: var(--text); font-size: 14px; text-align: left; }
+.updatebar b { color: #C6F36B; }

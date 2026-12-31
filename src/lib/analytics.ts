@@ -196,6 +196,14 @@ export function currentE1rm(exId: string) {
   for (const h of recent) for (const s of h.sets) if (s.w && s.r && s.r <= 15) best = Math.max(best, s.w * (1 + (s.r + (s.rir || 0)) / 30));
   if (!best) return null;
   const last = hist[hist.length - 1];
+  // If you lowered the weight last time, the earlier, heavier sets overstate where you are now: cap the
+  // estimate at what you managed at the weight you dropped to (this also feeds similar exercises).
+  const cut = last.sets.some((s) => s.tw != null && s.w != null && s.tw > 0 && s.w < s.tw - 1e-9);
+  if (cut) {
+    const minW = Math.min(...last.sets.map((s) => s.w || Infinity));
+    const capped = Math.max(0, ...last.sets.filter((s) => s.w === minW && s.r && s.r <= 15).map((s) => s.w! * (1 + (s.r! + (s.rir || 0)) / 30)));
+    if (capped) best = Math.min(best, capped);
+  }
   const days = daysBetween(last.date, today());
   const f = days > 120 ? 0.85 : days > 60 ? 0.9 : days > 21 ? 0.95 : 1;
   return { e1rm: best * f, lastDate: last.date, days, sessions: hist.length, last };

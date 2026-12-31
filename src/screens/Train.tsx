@@ -10,6 +10,8 @@ import { currentLevel } from '../lib/analytics';
 import { FOCUS_GROUPS, FOCUS_OPTIONS, activeGym, muscleLabel, exById } from '../lib/exercises';
 import { I, Icon, Sheet, wDisp, C, ListRow } from '../components/ui';
 import { keepAwake } from '../lib/sound';
+import { Thumb } from '../components/thumb';
+import { exKey, builtinUrls, kindOf } from '../lib/images';
 
 const monthKey = () => new Date().toISOString().slice(0, 7);
 const monthName = () => new Date().toLocaleDateString(undefined, { month: 'long' });
@@ -98,7 +100,8 @@ export default function Train({ mins: initMins }: { mins?: number }) {
       <section className="col" style={{ gap: 0 }}>
         <div className="between" style={{ marginBottom: 4 }}><span className="label">Preview · {sets} sets · ~{plan.minutes} min</span><span className="xs muted">Tap to swap</span></div>
         {plan.items.map((it, i) => (
-          <button key={i} type="button" className="listrow" onClick={() => setSwapFor({ slot: it.slot, exId: it.ex.id })}>
+          <button key={i} type="button" className="listrow" style={{ gap: 12 }} onClick={() => setSwapFor({ slot: it.slot, exId: it.ex.id })}>
+            <Thumb k={exKey(it.ex.id)} builtin={builtinUrls(it.ex.id)[0]} kind={kindOf(it.ex)} size={44} />
             <div className="grow"><div>{it.ex.n}</div><div className="xs muted">{it.ex.p.map(muscleLabel).join(', ')}{it.note ? ` · ${it.note}` : ''}</div></div>
             <span className="small num" style={{ color: '#C9CDD4', textAlign: 'right' }}>{it.sets.filter((s) => !s.warm).length} × {it.lo === it.hi ? it.lo : `${it.lo}–${it.hi}`}<br /><span className="xs muted">{it.sets.find((s) => !s.warm)?.tw ? wDisp(it.sets.find((s) => !s.warm)!.tw) : it.ex.eq === 'body only' ? 'bodyweight' : it.ex.eq === 'bands' ? 'band' : 'pick weight'}</span></span>
           </button>

@@ -194,10 +194,33 @@ export function warmupSets(e: Ex | undefined, workW: number | null, workR: numbe
 }
 export const warmupFor = (sets: SetLog[]) => sets.find((s) => !s.warm);
 
+export type Suggestion = { w: number | null; r: number; note?: string };
+type Session = { sets: SetLog[]; repLo: number; repHi: number; src: string };
+
+// What actually happened in a session, compared with what Forge asked for.
+// cutW: you lowered the weight below the target on at least one set. shortR: you did fewer reps than the target.
+// workW: the weight you settled on (the one used for the most sets; ties go to the later one), and workR the
+// reps you managed at it on every set (the lowest), which is what you can repeat next time.
+export function readSession(sets: SetLog[]) {
+  const ws = sets.filter((x) => !x.warm && (x.r || 0) > 0);
+  const count = new Map<number, number>();
+  ws.forEach((x) => count.set(x.w || 0, (count.get(x.w || 0) || 0) + 1));
+  let workW = 0, n = -1;
+  ws.forEach((x) => { const c = count.get(x.w || 0)!; if (c >= n) { n = c; workW = x.w || 0; } });
+  const at = ws.filter((x) => (x.w || 0) === workW);
+  const workR = at.length ? Math.min(...at.map((x) => x.r || 0)) : 0;
+  const cutW = ws.some((x) => x.tw != null && x.w != null && x.tw > 0 && x.w < x.tw - 1e-9);
+  const shortR = ws.some((x) => x.tr > 0 && (x.r || 0) < x.tr && !(x.tw != null && x.w != null && x.w < x.tw - 1e-9));
+  const fromW = cutW ? Math.max(...ws.map((x) => x.tw || 0)) : 0;
+  const rated = ws.filter((x) => x.rir !== undefined);
+  const avgRir = rated.length ? rated.reduce((a, x) => a + (x.rir || 0), 0) / rated.length : null;
+  return { ws, workW: workW || null, workR, cutW, shortR, fromW, avgRir, rated };
+}
+
 // Weight & reps for the next session of an exercise (double progression / linear).
 // With no recent history in this rep range (new to Forge, imported, or a different range), it works
 // from a strength estimate: this exercise's own history, or else the most similar one you've done.
-export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'linear', g: Gym): { w: number | null; r: number; note?: string } {
+export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'linear', g: Gym): Suggestion {
   const hist = exHistory(e.id);
   const opts = loadOptions(e, g);
   const last = hist[hist.length - 1];
@@ -220,28 +243,47 @@ export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'lin
       return { w: null, r: Math.round((lo + hi) / 2) };
     }
   }
+  return nextFromSession(e, last, hist.slice(0, -1), lo, hi, mode, g, sameRange);
+}
+
+// The step from one session to the next. Also used during a workout to preview "next time".
+export function nextFromSession(e: Ex, last: Session, before: Session[], lo: number, hi: number, mode: 'double' | 'linear', g: Gym, sameRange = true): Suggestion {
+  const opts = loadOptions(e, g);
+  const rs = readSession(last.sets);
+  const topW = Math.max(0, ...rs.ws.map((x) => x.w || 0)) || null;
+  const lb = (w: number) => `${+w.toFixed(1)} lb`;
   if (mode === 'linear') {
-    const ok = last.sets.every((x) => (x.r || 0) >= hi);
     if (!topW) return { w: null, r: hi };
+    // You took weight off partway: carry on from the weight you could do.
+    if (rs.cutW && rs.workW) return { w: rs.workW, r: hi, note: `You dropped to ${lb(rs.workW)} last time, so it starts there` };
+    const ok = rs.ws.every((x) => (x.r || 0) >= hi);
     if (ok) { const inc = e.n.includes('Deadlift') ? 10 : 5; return { w: roundTo(opts, topW + inc, 'near'), r: hi }; }
     // three failed sessions in a row at this weight → deload 10%
-    const fails = hist.slice(-3).filter((h) => Math.max(...h.sets.map((x) => x.w || 0)) === topW && h.sets.some((x) => (x.r || 0) < hi)).length;
-    if (fails >= 3) return { w: roundTo(opts, topW * 0.9, 'down'), r: hi };
+    const fails = [...before, last].slice(-3).filter((h) => Math.max(...h.sets.map((x) => x.w || 0)) === topW && h.sets.some((x) => (x.r || 0) < hi)).length;
+    if (fails >= 3) return { w: roundTo(opts, topW * 0.9, 'down'), r: hi, note: 'Missed reps 3 sessions running: 10% lighter' };
     return { w: topW, r: hi };
   }
-  const hitTop = last.sets.every((x) => (x.r || 0) >= hi);
-  // Effort ratings from last time (Easy / Medium / Hard) steer how big a step to take.
-  const rated = last.sets.filter((x) => x.rir !== undefined);
-  const avgRir = rated.length ? rated.reduce((a, x) => a + (x.rir || 0), 0) / rated.length : null;
+  const avgRir = rs.avgRir;
   if (!topW) {
-    const top = Math.max(...last.sets.map((x) => x.r || 0));
+    const top = Math.max(...rs.ws.map((x) => x.r || 0));
+    if (rs.shortR && avgRir === null) return { w: null, r: Math.max(1, rs.workR), note: 'Fewer reps than planned last time: match them first' };
     const step = avgRir === null ? 1 : avgRir >= 2.5 ? 2 : avgRir < 1 ? 0 : 1;
-    return { w: null, r: Math.max(1, top + step), note: avgRir !== null && avgRir >= 2.5 ? 'Felt easy last time: +2 reps' : undefined };
+    return { w: null, r: Math.max(1, top + step), note: avgRir !== null && avgRir >= 2.5 ? 'Felt easy last time: +2 reps' : avgRir !== null && avgRir < 1 ? 'Felt hard last time: same reps' : undefined };
   }
-  const bestReps = Math.max(...last.sets.filter((x) => (x.w || 0) === topW).map((x) => x.r || 0));
+  // You lowered the weight during the session: the next session starts at the weight you actually used.
+  if (rs.cutW && rs.workW && sameRange) {
+    const w = roundTo(opts, rs.workW, 'down');
+    const allTop = rs.ws.filter((x) => (x.w || 0) === rs.workW).every((x) => (x.r || 0) >= hi);
+    const easy = avgRir !== null && avgRir >= 2.5;
+    const r = Math.min(hi, Math.max(lo, rs.workR + (easy ? 1 : 0)));
+    if (allTop && easy) return { w: nextUp(opts, w), r: lo, note: `Lowered to ${lb(rs.workW)} last time, but it was easy: back up a step` };
+    return { w, r, note: `You lowered ${lb(rs.fromW)} → ${lb(rs.workW)} last time, so it starts at ${lb(w)}` };
+  }
+  const bestReps = Math.max(...rs.ws.filter((x) => (x.w || 0) === topW).map((x) => x.r || 0));
+  const hitTop = rs.ws.every((x) => (x.r || 0) >= hi);
   if (avgRir !== null && sameRange) {
     // Strength estimate from the last rated set at the top weight (the most fatigued, so a fair read).
-    const ref = [...last.sets].reverse().find((x) => (x.w || 0) === topW && x.rir !== undefined) || rated[rated.length - 1];
+    const ref = [...rs.ws].reverse().find((x) => (x.w || 0) === topW && x.rir !== undefined) || rs.rated[rs.rated.length - 1];
     const est = (ref.w || topW) * (1 + ((ref.r || 0) + capacityRir(ref.rir || 0)) / 30);
     if (avgRir >= 2.5) {
       const pick = chooseLoad(est, topW, bestReps, lo, hi, opts, 'up');
@@ -249,11 +291,31 @@ export function suggestLoad(e: Ex, lo: number, hi: number, mode: 'double' | 'lin
     }
     if (avgRir < 1) {
       if (bestReps < lo) { const pick = chooseLoad(est, topW, bestReps, lo, hi, opts, 'down'); if (pick) return { w: pick.w, r: pick.r, note: 'Felt hard and short of reps last time: lighter' }; }
-      if (!hitTop) return { w: topW, r: Math.min(hi, Math.max(lo, bestReps)), note: 'Felt hard last time: same weight, match your reps' };
+      if (!hitTop) return { w: topW, r: Math.min(hi, Math.max(lo, rs.workW === topW ? rs.workR : bestReps)), note: 'Felt hard last time: same weight, match your reps' };
     }
   }
-  if (hitTop && sameRange) return { w: nextUp(opts, topW), r: lo };
+  // You kept the weight but did fewer reps than planned: hold the weight and aim for the reps you managed on every set.
+  // If that's below the rep range, go down one weight step instead.
+  if (rs.shortR && sameRange && !(avgRir !== null && avgRir >= 2.5)) {
+    const held = rs.workW === topW ? rs.workR : Math.min(...rs.ws.filter((x) => (x.w || 0) === topW).map((x) => x.r || 0));
+    if (held < lo) {
+      const down = roundTo(opts, topW - 0.01, 'down');
+      if (down < topW) return { w: down, r: lo, note: `Only ${held} reps at ${lb(topW)} last time: one step lighter` };
+    }
+    return { w: topW, r: Math.min(hi, Math.max(lo, held)), note: `Fewer reps than planned last time: stay at ${lb(topW)} and aim for ${Math.min(hi, Math.max(lo, held))}` };
+  }
+  if (hitTop && sameRange) return { w: nextUp(opts, topW), r: lo, note: 'Hit the top of the range on every set: heavier' };
   return { w: topW, r: Math.min(hi, Math.max(lo, bestReps + (sameRange ? 1 : 0))) };
+}
+
+// During a workout: what the next session of this exercise will ask for, from what you've done so far.
+export function previewNext(ex: ExLog, programId: string, g: Gym): Suggestion | null {
+  const e = exById(ex.exId);
+  if (!e || programId === '531') return null;
+  const sets = ex.sets.filter((s) => s.done && !s.warm && (s.r || 0) > 0);
+  if (!sets.length) return null;
+  const mode = programById(programId).progression === 'linear' ? 'linear' : 'double';
+  return nextFromSession(e, { sets, repLo: ex.repLo, repHi: ex.repHi, src: programId }, [], ex.repLo, ex.repHi, mode, g, true);
 }
 
 // 5/3/1 week & training max

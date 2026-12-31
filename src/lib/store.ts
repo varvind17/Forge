@@ -6,7 +6,8 @@ export type Rec = { id: string; u: number; del?: boolean };
 
 export type SetLog = { tw: number | null; tr: number; w: number | null; r: number | null; done: boolean; t?: number; warm?: boolean; rir?: number };
 // rir: reps in reserve. Forge's effort rating stores Easy (3+) as 3, Medium (1–2) as 1.5 and Hard (0) as 0.
-export type ExLog = { key: string; exId: string; sets: SetLog[]; rest: number; repLo: number; repHi: number; note?: string; added?: boolean; adj?: string };
+// feel: your overall rating for the exercise (Easy / Medium / Hard), which also fills any sets you didn't rate.
+export type ExLog = { key: string; exId: string; sets: SetLog[]; rest: number; repLo: number; repHi: number; note?: string; added?: boolean; adj?: string; feel?: 'easy' | 'medium' | 'hard' };
 export type Workout = Rec & {
   date: string; startedAt: number; endedAt?: number; status: 'active' | 'done';
   programId: string; dayKey: string; title: string; gymId: string; minutes: number; ex: ExLog[]; cycleWeek?: number;
@@ -15,12 +16,15 @@ export type Workout = Rec & {
 export type Feel = 'easy' | 'ok' | 'hard';
 export type Cardio = Rec & { date: string; kind: 'z2' | 'intervals' | 'other'; mode: string; minutes: number; avgHr?: number; note?: string; plan?: string; pw?: number; pd?: number; feel?: Feel; dist?: number; title?: string;
   // From a workout screenshot (Apple Fitness etc.): max HR, calories, pace in s/mi, minutes per HR zone, and the review.
-  hrMax?: number; kcal?: number; pace?: number; zones?: number[]; review?: Review; src?: 'shot' };
+  hrMax?: number; kcal?: number; pace?: number; zones?: number[]; review?: Review; src?: 'shot' | 'manual';
+  // opt: which of the day's cardio options this was (see cardioMenu). elsewhere: logged from another app (Apple Fitness etc.).
+  opt?: string; elsewhere?: boolean };
 export type Review = { verdict: 'more' | 'right' | 'hard'; headline: string; points: string[]; next: string; target?: string };
 // A picture you attached to an exercise, stretch or piece of equipment. The image itself lives on the device
 // (IndexedDB) and in Dropbox under /images/<file>; this record syncs which file goes with which key.
 export type ImageRec = Rec & { key: string; file: string };
-export type YogaSession = Rec & { date: string; flowId: string; name: string; minutes: number };
+// flowId 'manual': a session you did elsewhere (Apple Fitness+, a class) and logged or marked done.
+export type YogaSession = Rec & { date: string; flowId: string; name: string; minutes: number; elsewhere?: boolean };
 export type FoodLog = Rec & { date: string; meal: string; name: string; qty: number; serving: string; kcal: number; p: number; c: number; f: number; fib: number; src?: string };
 export type Food = Rec & { name: string; serving: string; kcal: number; p: number; c: number; f: number; fib: number; tags: string[] };
 export type Weight = Rec & { date: string; lb: number };

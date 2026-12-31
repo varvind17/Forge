@@ -4,6 +4,8 @@ import { useNav } from '../nav';
 import { useDB, remove } from '../lib/store';
 import { doneWorkouts, e1rm } from '../lib/analytics';
 import { exById } from '../lib/exercises';
+import { Thumb } from '../components/thumb';
+import { exKey, builtinUrls, kindOf } from '../lib/images';
 import { Back, ListRow, wDisp, fmtDate, fmtMin, ConfirmButton } from '../components/ui';
 
 export default function History() {
@@ -36,8 +38,8 @@ export function WorkoutView({ id }: { id: string }) {
       {w.ex.map((e, i) => {
         const ex = exById(e.exId);
         return <section key={i} className="card col" style={{ gap: 6 }}>
-          <div className="b">{ex?.n}</div>
-          {e.sets.map((s, j) => <div key={j} className="between small"><span className="muted">{s.warm ? 'Warm-up' : `Set ${e.sets.slice(0, j + 1).filter((x) => !x.warm).length}`}{!s.warm && effortOf(s.rir) ? ` · ${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[effortOf(s.rir)!]}` : ''}</span><span className="num">{wDisp(s.w)} × {s.r}{(s.r || 0) <= 12 && s.w ? <span className="muted"> · e1RM {wDisp(e1rm(s.w, s.r), false)}</span> : null}</span></div>)}
+          <div className="row" style={{ gap: 10 }}>{ex && <Thumb k={exKey(ex.id)} builtin={builtinUrls(ex.id)[0]} kind={kindOf(ex)} size={40} />}<div className="b grow">{ex?.n}</div>{e.feel && <span className={'effort-tag ' + e.feel}>{{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[e.feel]}</span>}</div>
+          {e.sets.map((s, j) => <div key={j} className="between small"><span className="muted">{s.warm ? 'Warm-up' : `Set ${e.sets.slice(0, j + 1).filter((x) => !x.warm).length}`}{!s.warm && effortOf(s.rir) ? ` · ${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[effortOf(s.rir)!]}` : ''}</span><span className="num">{!s.warm && s.tw != null && s.w != null && s.w < s.tw - 1e-9 ? <span style={{ color: '#F2C14E' }}>↓ </span> : null}{wDisp(s.w)} × {s.r}{!s.warm && s.tr && (s.r || 0) < s.tr ? <span className="muted">/{s.tr}</span> : null}{(s.r || 0) <= 12 && s.w ? <span className="muted"> · e1RM {wDisp(e1rm(s.w, s.r), false)}</span> : null}</span></div>)}
         </section>;
       })}
       <div className="row"><button type="button" className="btn" onClick={() => nav.go('workout', { id: w.id })}>Edit sets</button>

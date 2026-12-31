@@ -4,6 +4,7 @@ import { I, Icon, ToastHost, toast } from './components/ui';
 import { useDB, onLocalChange } from './lib/store';
 import { finishDropboxRedirect, syncNow, dropboxConnected, onHealthImport } from './lib/dropbox';
 import { unlockAudio } from './lib/sound';
+import { checkForUpdate, onUpdate, updatePending, reloadNow } from './lib/update';
 import Home from './screens/Home';
 import Train from './screens/Train';
 import WorkoutScreen from './screens/Workout';
@@ -29,11 +30,21 @@ const SCREENS: Record<string, React.FC<any>> = {
 const TABS: [string, string, React.ReactNode][] = [['home', 'Home', Icon.home], ['train', 'Train', Icon.train], ['yoga', 'Yoga', Icon.yoga], ['eat', 'Eat', Icon.eat], ['stats', 'Stats', Icon.body]];
 const TAB_OF: Record<string, string> = { home: 'home', rings: 'home', settings: 'home', programs: 'home', diet: 'home', importGravl: 'home', gym: 'train', gyms: 'train', train: 'train', workout: 'train', library: 'train', exercise: 'train', customExercise: 'train', cardio: 'train', history: 'train', workoutView: 'train', yoga: 'yoga', yogaPlayer: 'yoga', eat: 'eat', addFood: 'eat', eatTrends: 'eat', body: 'stats', strain: 'stats', weight: 'stats', stats: 'stats', health: 'stats' };
 const NO_TABBAR = new Set(['workout', 'yogaPlayer', 'welcome']);
+// Screens where an automatic reload would interrupt you.
+const BUSY = new Set(['workout', 'yogaPlayer', 'cardio']);
+const screenRef = { current: 'home' };
+const cardioLive = () => { try { const v = localStorage.getItem('forge.cardio'); return !!v && v !== 'null'; } catch { return false; } };
+const isBusy = () => BUSY.has(screenRef.current) || cardioLive();
 
 export default function App() {
   const db = useDB();
   const [stack, setStack] = useState<Route[]>(() => [{ name: db.settings.u === 0 ? 'welcome' : 'home' }]);
   const current = stack[stack.length - 1];
+  screenRef.current = current.name;
+  const [, bumpUp] = useState(0);
+  useEffect(() => onUpdate(() => bumpUp((x) => x + 1)), []);
+  // A new version arrived mid-workout: load it as soon as you leave the workout (or run, or flow).
+  useEffect(() => { if (updatePending() && !isBusy()) reloadNow(); }, [current.name]);
 
   useEffect(() => {
     const unlock = () => { unlockAudio(); window.removeEventListener('pointerdown', unlock); };
@@ -42,7 +53,11 @@ export default function App() {
     // Sync when the app opens, whenever it comes back to the screen, and shortly after changes.
     // iOS home-screen apps don't always fire the same event on resume, so listen to several (at most one sync per 20 s on open).
     let lastOpen = 0;
-    const onOpen = () => { if (!dropboxConnected() || Date.now() - lastOpen < 20000) return; lastOpen = Date.now(); syncNow(); };
+    const onOpen = () => {
+      checkForUpdate(isBusy);
+      if (!dropboxConnected() || Date.now() - lastOpen < 20000) return; lastOpen = Date.now(); syncNow();
+    };
+    const upT = setInterval(() => checkForUpdate(isBusy), 30 * 60000);
     onOpen();
     let t: any;
     const off = onLocalChange(() => { clearTimeout(t); t = setTimeout(() => syncNow(), 8000); });
@@ -53,7 +68,7 @@ export default function App() {
     window.addEventListener('focus', onOpen);
     window.addEventListener('online', onOpen);
     const offHealth = onHealthImport((r) => toast(`Apple Health updated: ${r.days} days${r.workouts ? `, ${r.workouts} workouts` : ''}`));
-    return () => { off(); offHealth(); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pageshow', show); window.removeEventListener('focus', onOpen); window.removeEventListener('online', onOpen); };
+    return () => { clearInterval(upT); off(); offHealth(); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pageshow', show); window.removeEventListener('focus', onOpen); window.removeEventListener('online', onOpen); };
   }, []);
 
   const nav = useMemo(() => ({
@@ -80,6 +95,9 @@ export default function App() {
               ))}
             </div>
           </nav>
+        )}
+        {updatePending() && (
+          <button type="button" className="updatebar" onClick={reloadNow}>New version of Forge ready · <b>Reload</b><span className="xs muted"> (your workout is saved)</span></button>
         )}
         <ToastHost />
       </div>
